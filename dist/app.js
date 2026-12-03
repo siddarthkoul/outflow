@@ -43,7 +43,7 @@ function button(label, options = {}) {
 }
 
 function tile(category, classes = '') {
-  return `<span class="category-icon ${classes}" style="--category:${category.color}">${icon(category.id, 19)}</span>`;
+  return `<span class="category-icon ${classes}" data-category="${category.id}">${icon(category.id, 19)}</span>`;
 }
 
 function notify(message, symbol = 'check') {
@@ -279,7 +279,7 @@ function renderCategorySummary(records, total) {
     return;
   }
   const labels = totals.map(category => `${category.label} ${Math.round(category.cents / total * 100)}%`).join(', ');
-  const segments = totals.map(category => `<span style="--category:${category.color};--share:${category.cents}" title="${category.label}"></span>`).join('');
+  const segments = totals.map(category => `<span data-category="${category.id}" style="--share:${category.cents}" title="${category.label}"></span>`).join('');
   const rows = totals.slice(0, 4).map(category => `
     <button type="button" class="category-row" data-action="show-category" data-category="${category.id}">
       ${tile(category)}<span class="category-label">${category.label}</span>
@@ -353,7 +353,7 @@ function budgetCard(today, full = false) {
     ? button('', { symbol: 'edit', action: 'budget-edit', classes: 'icon-button', attributes: 'aria-label="Edit monthly budget" title="Edit monthly budget"' })
     : '';
   if (!state.budget) return `${panelHeader(title)}<p class="empty-state">Set a monthly limit to see what’s left to spend.</p>
-    ${button('Set budget', { symbol: 'plus', action: 'budget-edit', style: 'violet' })}`;
+    ${button('Set budget', { symbol: 'plus', action: 'budget-edit', style: 'emphasis' })}`;
 
   const used = spent / state.budget;
   return `${panelHeader(title, controls)}
@@ -435,7 +435,7 @@ function openExpense(record) {
         <div class="expense-details">
           <fieldset><legend class="field-label">Category</legend>
             <div class="category-choices">${categories.map(item => `<button type="button" class="category-choice" data-action="choose-category"
-              data-category="${item.id}" aria-pressed="${item.id === category}" style="--category:${item.color}">
+              data-category="${item.id}" aria-pressed="${item.id === category}">
               ${icon(item.id, 19)}<span>${item.label}</span></button>`).join('')}</div>
           </fieldset>
           <details class="optional-expense-fields" ${matchMedia('(min-width: 480px)').matches ? 'open' : ''}>
@@ -591,7 +591,7 @@ const actions = {
   },
   delete: () => {
     $('#delete-confirm').innerHTML = `<div class="confirmation"><p>Delete this expense?</p>
-      ${button('Cancel', { action: 'cancel-delete', style: 'quiet' })}${button('Delete expense', { action: 'confirm-delete', style: 'coral' })}</div>`;
+      ${button('Cancel', { action: 'cancel-delete', style: 'quiet' })}${button('Delete expense', { action: 'confirm-delete', style: 'destructive' })}</div>`;
     $('[data-action="cancel-delete"]').focus();
   },
   'cancel-delete': () => { $('#delete-confirm').replaceChildren(); $('[data-action="delete"]').focus(); },
@@ -604,7 +604,7 @@ const actions = {
   },
   'clear-samples': () => {
     $('#sample-confirm').innerHTML = `<div class="confirmation"><p>Remove the sample data?</p>
-      ${button('Cancel', { action: 'cancel-clear', style: 'quiet' })}${button('Remove', { action: 'confirm-clear', style: 'coral' })}</div>`;
+      ${button('Cancel', { action: 'cancel-clear', style: 'quiet' })}${button('Remove', { action: 'confirm-clear', style: 'destructive' })}</div>`;
     $('[data-action="cancel-clear"]').focus();
   },
   'cancel-clear': () => { $('#sample-confirm').replaceChildren(); $('[data-action="clear-samples"]').focus(); },

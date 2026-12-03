@@ -1,11 +1,11 @@
 export const categories = [
-  { id: 'food', label: 'Food & Drink', color: '#ffbc19' },
-  { id: 'shopping', label: 'Shopping', color: '#ff8879' },
-  { id: 'transport', label: 'Transport', color: '#ad68f7' },
-  { id: 'bills', label: 'Bills', color: '#60d1a6' },
-  { id: 'fun', label: 'Entertainment', color: '#8ea9ff' },
-  { id: 'health', label: 'Health', color: '#ffa8d4' },
-  { id: 'other', label: 'Other', color: '#c6b7e0' },
+  { id: 'food', label: 'Food & Drink' },
+  { id: 'shopping', label: 'Shopping' },
+  { id: 'transport', label: 'Transport' },
+  { id: 'bills', label: 'Bills' },
+  { id: 'fun', label: 'Entertainment' },
+  { id: 'health', label: 'Health' },
+  { id: 'other', label: 'Other' },
 ];
 
 const categoriesById = new Map(categories.map(category => [category.id, category]));
