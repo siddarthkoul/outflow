@@ -1,11 +1,11 @@
-import { icon } from './icons.js?v=5';
+import { icon } from './icons.js?v=6';
 import {
   amount, categories, categoryFor, categoryTotals, chartBuckets, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
-} from './model.js?v=5';
+} from './model.js?v=6';
 import { playSound } from './sound.js';
-import { createFeatures, featurePages, sampleRecapRoute } from './features.js?v=5';
+import { createFeatures, featurePages } from './features.js?v=6';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -23,13 +23,12 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const moneyAnimation = new WeakMap();
 let state = readState(toDay());
 let activity = { query: '', category: '', period: '' };
-let renderedRoute;
+let renderedPage;
 let renderedDate;
 let draft;
 let toastTimer;
 
 const currentPage = () => {
-  if (location.hash === sampleRecapRoute) return 'wrapped';
   const page = location.hash.slice(1);
   return Object.hasOwn(pages, page) ? page : 'overview';
 };
@@ -393,9 +392,8 @@ function renderBudget() {
 
 function renderPage(transition = false) {
   const page = currentPage();
-  const route = location.hash || '#overview';
-  const changed = renderedRoute !== route;
-  renderedRoute = route;
+  const changed = renderedPage !== page;
+  renderedPage = page;
   renderedDate = toDay();
   renderShell(page);
   if (page === 'overview') renderOverview();
@@ -650,7 +648,7 @@ const actions = {
 document.addEventListener('click', event => {
   const control = event.target.closest('[data-action]');
   if (control) {
-    if (!['key', 'toggle-sound', 'wrapped-slide'].includes(control.dataset.action)) audio();
+    if (!['key', 'toggle-sound'].includes(control.dataset.action)) audio();
     actions[control.dataset.action]?.(control);
     return;
   }

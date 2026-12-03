@@ -1,58 +1,22 @@
-import { icon } from './icons.js?v=5';
-import { amount, categoryFor, dayLabel, demoRecords, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=5';
-import { goalProgress, makeRecap, monthStart, personalExpenses, recapPeriods, shiftMonth, streakStats } from './insights.js?v=5';
-import { recapCard } from './recap-card.js?v=5';
-
-export const sampleRecapRoute = '#wrapped-sample';
+import { icon } from './icons.js?v=6';
+import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=6';
+import { goalProgress, monthStart, personalExpenses, shiftMonth, streakStats } from './insights.js?v=6';
 
 export const featurePages = {
   streaks: { nav: 'No-spend streaks', shortNav: 'Streaks', title: 'No-spend streaks', icon: 'streak' },
-  wrapped: { nav: 'OUTFLOW Wrapped', shortNav: 'Wrapped', title: 'OUTFLOW Wrapped', icon: 'spark' },
   savings: { nav: 'Savings goals', shortNav: 'Savings', title: 'Savings goals', icon: 'target' },
-};
-
-const sampleMerchants = {
-  'Blue Tokai Coffee': 'Blue Tokai Coffee',
-  'Uber ride': 'Uber',
-  'Sunday Supply': 'Sunday Supply',
-  Groceries: 'Market Lane',
-  'Coffee and breakfast': 'Blue Tokai Coffee',
-  'Dinner out': 'Juniper Kitchen',
-  'Internet bill': 'City Broadband',
-  'Electricity bill': 'City Utilities',
-  'Bookshop': 'Paper Trail Books',
-  food: 'Market Lane',
-  shopping: 'Sunday Supply',
-  transport: 'City Transit',
-  bills: 'City Utilities',
-  fun: 'Parkside Cinema',
-  health: 'Wellness Pharmacy',
-  other: 'Corner Store',
 };
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const milestones = [3, 7, 14, 30, 60, 100, 365];
-const countLabel = (number, singular, plural = singular + 's') => `${number} ${number === 1 ? singular : plural}`;
 const fullDate = day => new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }).format(fromDay(day));
 
 export function createFeatures({ view, getState, commit, button, panelHeader, modalHead, escapeText, transactionRows, audio, notify }) {
   const $ = selector => document.querySelector(selector);
   const toolsDialog = $('#tools-dialog');
   const goalDialog = $('#goal-dialog');
-  const story = $('#wrapped-dialog');
   let selectedDay = toDay();
   let selectedMonth = monthStart(selectedDay);
-  let activeReport;
-  let sampleSelection = {};
-  let preparedCard;
-  let readyCard;
-  let storyIndex = 0;
-  let slides = [];
-
-  function globalNotice(message, symbol = 'check') {
-    if (story.open) $('#wrapped-status').textContent = message;
-    else notify(message, symbol);
-  }
 
   function showTools() {
     toolsDialog.innerHTML = `${modalHead('tools-title', 'Tools')}
@@ -148,176 +112,6 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
       <p class="feature-note tracking-note">Tracking since ${fullDate(state.trackingStart)}. No-spend days count after midnight.</p>
     </div>`;
   }
-
-  function periodSelection(recap, trackingStart, through) {
-    const mode = recap.mode === 'year' ? 'year' : 'month';
-    const periods = recapPeriods(mode, trackingStart, through);
-    const saved = recap[mode];
-    return { mode, periods, period: periods.find(item => item.value === saved)?.value ?? periods[0].value };
-  }
-
-  function renderWrapped() {
-    const sample = location.hash === sampleRecapRoute;
-    const today = toDay();
-    const through = sample ? shiftDay(monthStart(today), -1) : today;
-    const state = getState();
-    const records = sample ? demoRecords(through).map(record => ({
-      ...record, merchant: sampleMerchants[record.note] ?? sampleMerchants[record.category],
-    })) : personalExpenses(state.records);
-    const trackingStart = sample ? records.at(-1).day : state.trackingStart;
-    const { mode, periods, period } = periodSelection(sample ? sampleSelection : state.recap, trackingStart, through);
-    const report = { ...makeRecap(records, mode, period, trackingStart, through, { completeThrough: sample }), sample };
-    activeReport = report;
-    readyCard = null;
-    preparedCard = recapCard(report).then(file => {
-      if (report === activeReport) readyCard = file;
-      return file;
-    }).catch(() => null);
-    view.innerHTML = `<div class="feature-stack">
-      <div class="wrapped-controls">
-        <div class="ranges" role="group" aria-label="Recap type">
-          ${['month', 'year'].map(kind => `<button type="button" data-action="wrapped-mode" data-mode="${kind}"
-            aria-pressed="${kind === mode}">${kind === 'month' ? 'Monthly' : 'Yearly'}</button>`).join('')}
-        </div>
-        <div class="select-field"><select id="wrapped-period" aria-label="Recap period">
-          ${periods.map(item => `<option value="${item.value}" ${period === item.value ? 'selected' : ''}>${item.label}</option>`).join('')}
-        </select>${icon('down', 17)}</div>
-      </div>
-      <div class="split wrapped-layout">
-        <section class="panel wrapped-cover">
-          <span class="wrapped-mark">OUTFLOW<span>.</span>${sample ? ' · SAMPLE RECAP' : ''}</span>
-          <h2>${report.label}</h2>
-          <div class="wrapped-cover-amount">${amount(report.total)}</div>
-          <p>${countLabel(report.count, 'expense')} over ${countLabel(report.days, 'tracked day')}</p>
-          <div class="feature-actions">
-            ${button('Play recap', { action: 'wrapped-play', symbol: 'play', classes: 'wrapped-play' })}
-            ${button(sample ? 'Back to my recap' : 'View sample recap', { action: 'wrapped-toggle-sample', classes: 'wrapped-play' })}
-          </div>
-        </section>
-        <section class="panel recap-panel">
-          ${panelHeader(sample ? 'Sample recap card' : 'Your recap card', icon('receipt', 23))}
-          <dl class="recap-summary">
-            <div><dt>Daily average</dt><dd>${amount(report.daily)}</dd></div>
-            <div><dt>Top merchant</dt><dd>${escapeText(report.topMerchant?.label ?? 'No merchant names')}</dd></div>
-            <div><dt>Top category</dt><dd>${report.category?.label ?? '—'}</dd></div>
-            <div><dt>Spending days</dt><dd>${report.spendingDays} of ${report.days}</dd></div>
-          </dl>
-          <div class="feature-actions">${recapButtons()}</div>
-        </section>
-      </div>
-    </div>`;
-  }
-
-  function recapButtons() {
-    return button('Download PNG', { action: 'wrapped-download', symbol: 'download' }) +
-      button('Share card', { action: 'wrapped-share', symbol: 'share' });
-  }
-
-  async function exportRecap(share) {
-    try {
-      const file = readyCard ?? await preparedCard;
-      if (!file) throw new Error('Card could not be generated');
-      if (share && navigator.share && navigator.canShare?.({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file], title: activeReport.sample ? 'OUTFLOW Wrapped sample' : 'OUTFLOW Wrapped' });
-          return;
-        } catch (error) {
-          if (error.name === 'AbortError') return;
-        }
-      }
-      if (share && navigator.clipboard?.write && typeof ClipboardItem === 'function') {
-        try {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': file })]);
-          globalNotice('Recap image copied');
-          return;
-        } catch { /* Download remains available for browsers without image clipboard access. */ }
-      }
-      const url = URL.createObjectURL(file);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = file.name;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      globalNotice(share ? 'Recap downloaded for sharing' : 'Recap downloaded');
-    } catch {
-      globalNotice('Could not export the recap card', 'close');
-    }
-  }
-
-  function openStory() {
-    const report = activeReport;
-    const biggest = report.biggest;
-    const merchant = report.topMerchant;
-    const category = report.category;
-    const expenseName = biggest ? biggest.merchant || biggest.note || categoryFor(biggest.category).label : '';
-    slides = [
-      { label: 'Total spending', value: amount(report.total), note: `${amount(report.daily)} per tracked day on average`, symbol: 'receipt' },
-      { label: 'Biggest expense', value: biggest ? amount(biggest.cents) : '—',
-        note: biggest ? `${expenseName} · ${fullDate(biggest.day)}` : 'No expenses recorded in this period.', symbol: 'trend' },
-      { label: 'Top merchant', value: merchant?.label ?? '—',
-        note: merchant ? `${amount(merchant.cents)} spent there across recorded expenses` : 'Add merchant names to expenses to see your top merchant.', symbol: 'shopping' },
-      { label: 'Most expensive category', value: category?.label ?? '—',
-        note: category ? `${amount(category.cents)} · ${Math.round(category.cents * 100 / report.total)}% of spending` : 'No expenses recorded in this period.',
-        symbol: category?.id ?? 'overview' },
-      { label: 'Spending habits', value: report.busiestDay ?? '—',
-        note: report.busiestDay ? `${report.weekdayShare}% of spending happened on this weekday.` : 'No spending days in this period.',
-        extra: `${countLabel(report.spendingDays, 'spending day')} · ${countLabel(report.noSpend, 'no-spend day')}`, symbol: 'calendar' },
-    ];
-    storyIndex = 0;
-    story.innerHTML = `
-      <header class="story-header">
-        <div><strong id="wrapped-title">OUTFLOW Wrapped</strong><span>${report.sample ? 'Sample recap · ' : ''}${report.label}</span></div>
-        ${button('', { action: 'close', symbol: 'close', classes: 'icon-button', attributes: 'aria-label="Close recap"' })}
-      </header>
-      <div class="story-progress" aria-hidden="true">${slides.map(() => '<span></span>').join('')}</div>
-      <div class="story-stage" id="story-stage" aria-live="polite" aria-atomic="true"></div>
-      <footer class="story-footer">
-        <div class="feature-actions">${recapButtons()}</div>
-        <div class="story-nav">
-          ${button('Back', { action: 'wrapped-slide', attributes: 'data-step="-1"' })}
-          ${button('Next', { action: 'wrapped-slide', attributes: 'data-step="1"', style: 'primary' })}
-        </div>
-      </footer>
-      <div id="wrapped-status" class="story-status" role="status"></div>`;
-    renderSlide(0, false);
-    story.showModal();
-  }
-
-  function renderSlide(step, play = true) {
-    const index = storyIndex + step;
-    if (index < 0 || index >= slides.length) return;
-    if (play) audio(index === slides.length - 1 ? 'save' : 'key');
-    storyIndex = index;
-    const slide = slides[index];
-    story.dataset.inverse = String(index % 2 === 1);
-    $('#story-stage').innerHTML = `<article class="story-content">
-      <span class="story-icon">${icon(slide.symbol, 30)}</span>
-      <p>${slide.label}</p>
-      <h2>${escapeText(slide.value)}</h2>
-      <p class="story-note">${escapeText(slide.note)}</p>
-      ${slide.extra ? `<p class="story-extra">${slide.extra}</p>` : ''}
-    </article>`;
-    story.querySelectorAll('.story-progress span').forEach((dot, number) => dot.classList.toggle('filled', number <= index));
-    const [back, next] = story.querySelectorAll('[data-action="wrapped-slide"]');
-    back.disabled = index === 0;
-    next.querySelector('span').textContent = index === slides.length - 1 ? 'Done' : 'Next';
-    next.dataset.step = index === slides.length - 1 ? 'close' : '1';
-  }
-
-  function advanceStory(step) {
-    if (step === 'close' || (step === '1' && storyIndex === slides.length - 1)) {
-      audio();
-      story.close();
-    } else renderSlide(Number(step));
-  }
-
-  story.addEventListener('keydown', event => {
-    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-    event.preventDefault();
-    advanceStory(event.key === 'ArrowLeft' ? '-1' : '1');
-  });
 
   function goalCard(goal, previousProgress, celebrate) {
     const progress = goalProgress(goal, toDay());
@@ -430,21 +224,8 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
     notify(message);
   });
 
-  function selectRecap(selection, focus) {
-    if (activeReport.sample) sampleSelection = { ...sampleSelection, ...selection };
-    else if (!commit({ recap: { ...getState().recap, ...selection } })) return;
-    renderWrapped();
-    $(focus)?.focus();
-  }
-
-  view.addEventListener('change', event => {
-    if (event.target.id !== 'wrapped-period') return;
-    audio();
-    selectRecap({ [activeReport.mode]: event.target.value }, '#wrapped-period');
-  });
-
   return {
-    renderers: { streaks: renderStreaks, wrapped: renderWrapped, savings: renderSavings },
+    renderers: { streaks: renderStreaks, savings: renderSavings },
     actions: {
       tools: showTools,
       'streak-month': control => {
@@ -458,14 +239,6 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
         renderStreaks();
         view.querySelector('.calendar-day[aria-pressed="true"]').focus();
       },
-      'wrapped-mode': control => selectRecap({ mode: control.dataset.mode }, `[data-mode="${control.dataset.mode}"]`),
-      'wrapped-play': openStory,
-      'wrapped-toggle-sample': () => {
-        location.hash = activeReport.sample ? '#wrapped' : sampleRecapRoute;
-      },
-      'wrapped-slide': control => advanceStory(control.dataset.step),
-      'wrapped-download': () => exportRecap(false),
-      'wrapped-share': () => exportRecap(true),
       'goal-new': openGoal,
       'goal-contribute': openGoal,
     },

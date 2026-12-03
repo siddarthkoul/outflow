@@ -81,7 +81,7 @@ export function parseAmount(value) {
   return Number(rupees) * 100 + Number(paise.padEnd(2, '0'));
 }
 
-export function demoRecords(today) {
+function demoRecords(today) {
   const recent = [
     [0, 54000, 'food', 'Blue Tokai Coffee'],
     [0, 38200, 'transport', 'Uber ride'],
@@ -146,13 +146,12 @@ export function readState(today) {
         lastCategory: categoriesById.has(saved.lastCategory) ? saved.lastCategory : null,
         trackingStart: trackingStartFor(records, isDay(saved.trackingStart) && saved.trackingStart <= today ? saved.trackingStart : today),
         celebratedStreak: Number.isSafeInteger(saved.celebratedStreak) ? saved.celebratedStreak : 0,
-        recap: saved.recap && typeof saved.recap === 'object' ? saved.recap : {},
         goals: readGoals(saved.goals),
       };
     }
   } catch { /* A blocked or malformed browser store can be replaced on the next successful save. */ }
   return {
     records: demoRecords(today), budget: 3500000, sampleBudget: true, sound: true, days: 30, lastCategory: null,
-    trackingStart: today, celebratedStreak: 0, recap: {}, goals: [],
+    trackingStart: today, celebratedStreak: 0, goals: [],
   };
 }
