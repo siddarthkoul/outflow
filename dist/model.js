@@ -116,21 +116,43 @@ function demoRecords(today) {
 
 export const storageKey = 'outflow.v1';
 
+export function trackingStartFor(records, day) {
+  return records.reduce((start, record) => !record.sample && record.day < start ? record.day : start, day);
+}
+
+function readGoals(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter(goal => goal && typeof goal.id === 'string' && typeof goal.name === 'string' &&
+    Number.isSafeInteger(goal.target) && goal.target > 0 && isDay(goal.deadline)).map(goal => ({
+    ...goal,
+    entries: Array.isArray(goal.entries) ? goal.entries.filter(entry => entry && isDay(entry.day) &&
+      Number.isSafeInteger(entry.cents) && entry.cents !== 0) : [],
+  }));
+}
+
 export function readState(today) {
   try {
     const raw = localStorage.getItem(storageKey);
-    if (raw) {
-      const saved = JSON.parse(raw);
-      if (Array.isArray(saved.records)) return {
-        records: saved.records.filter(record => record && typeof record.id === 'string' && isDay(record.day) &&
-          Number.isSafeInteger(record.cents) && record.cents > 0),
+    const saved = raw ? JSON.parse(raw) : null;
+    if (Array.isArray(saved?.records)) {
+      const records = saved.records.filter(record => record && typeof record.id === 'string' && isDay(record.day) &&
+        Number.isSafeInteger(record.cents) && record.cents > 0);
+      return {
+        records,
         budget: Number.isSafeInteger(saved.budget) && saved.budget > 0 ? saved.budget : null,
         sampleBudget: saved.sampleBudget === true,
         sound: saved.sound !== false,
         days: [7, 30, 90].includes(saved.days) ? saved.days : 30,
         lastCategory: categoriesById.has(saved.lastCategory) ? saved.lastCategory : null,
+        trackingStart: trackingStartFor(records, isDay(saved.trackingStart) && saved.trackingStart <= today ? saved.trackingStart : today),
+        celebratedStreak: Number.isSafeInteger(saved.celebratedStreak) ? saved.celebratedStreak : 0,
+        recap: saved.recap && typeof saved.recap === 'object' ? saved.recap : {},
+        goals: readGoals(saved.goals),
       };
     }
   } catch { /* A blocked or malformed browser store can be replaced on the next successful save. */ }
-  return { records: demoRecords(today), budget: 3500000, sampleBudget: true, sound: true, days: 30, lastCategory: null };
+  return {
+    records: demoRecords(today), budget: 3500000, sampleBudget: true, sound: true, days: 30, lastCategory: null,
+    trackingStart: today, celebratedStreak: 0, recap: {}, goals: [],
+  };
 }

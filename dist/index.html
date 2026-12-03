@@ -8,6 +8,7 @@
   <title>OUTFLOW · Personal spending</title>
   <link rel="icon" href="./assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./features.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -19,13 +20,17 @@
         <span>OUTFLOW<span class="brand-dot">.</span></span>
       </a>
       <nav class="nav" id="navigation" aria-label="Main"></nav>
+      <nav class="nav tools-navigation" id="tools-navigation" aria-label="Outflow tools"></nav>
       <div class="rail-foot" id="rail-settings"></div>
     </aside>
     <main class="workspace" id="workspace">
-      <a class="brand compact-brand" href="#overview" aria-label="Outflow overview">
-        <img src="./assets/mark.svg" alt="" width="25" height="25">
-        <span>OUTFLOW<span class="brand-dot">.</span></span>
-      </a>
+      <div class="mobile-brand-bar">
+        <a class="brand compact-brand" href="#overview" aria-label="Outflow overview">
+          <img src="./assets/mark.svg" alt="" width="25" height="25">
+          <span>OUTFLOW<span class="brand-dot">.</span></span>
+        </a>
+        <div id="mobile-tools"></div>
+      </div>
       <header class="page-head">
         <div>
           <h1 id="page-title">Spending overview</h1>
@@ -39,6 +44,9 @@
   <dialog id="expense-dialog" class="dialog expense-dialog" aria-labelledby="expense-title"></dialog>
   <dialog id="budget-dialog" class="dialog compact-dialog" aria-labelledby="budget-title"></dialog>
   <dialog id="settings-dialog" class="dialog compact-dialog" aria-labelledby="settings-title"></dialog>
+  <dialog id="tools-dialog" class="dialog compact-dialog" aria-labelledby="tools-title"></dialog>
+  <dialog id="goal-dialog" class="dialog compact-dialog" aria-labelledby="goal-title"></dialog>
+  <dialog id="wrapped-dialog" class="wrapped-story" aria-labelledby="wrapped-title"></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   <noscript>Enable JavaScript to use OUTFLOW.</noscript>
 </body>

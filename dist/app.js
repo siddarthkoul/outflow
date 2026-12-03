@@ -2,9 +2,10 @@ import { icon } from './icons.js';
 import {
   amount, categories, categoryFor, categoryTotals, chartBuckets, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, monthLabel, parseAmount, readState,
-  shiftDay, storageKey, sum, toDay,
+  shiftDay, storageKey, sum, toDay, trackingStartFor,
 } from './model.js';
 import { playSound } from './sound.js';
+import { createFeatures, featurePages } from './features.js';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -12,16 +13,18 @@ const expenseDialog = $('#expense-dialog');
 const budgetDialog = $('#budget-dialog');
 const settingsDialog = $('#settings-dialog');
 const toast = $('#toast');
-const pages = {
+const mainPages = {
   overview: { nav: 'Overview', title: 'Spending overview', icon: 'overview' },
   transactions: { nav: 'Transactions', title: 'Transactions', icon: 'receipt' },
   budget: { nav: 'Budget', title: 'Monthly budget', icon: 'budget' },
 };
+const pages = { ...mainPages, ...featurePages };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const moneyAnimation = new WeakMap();
 let state = readState(toDay());
 let activity = { query: '', category: '', period: '' };
 let renderedPage;
+let renderedDate;
 let draft;
 let toastTimer;
 
@@ -55,6 +58,7 @@ function notify(message, symbol = 'check') {
 
 function commit(next = {}) {
   const updated = { ...state, ...next };
+  if (next.records) updated.trackingStart = trackingStartFor(updated.records, updated.trackingStart);
   try {
     localStorage.setItem(storageKey, JSON.stringify(updated));
     state = updated;
@@ -110,11 +114,16 @@ function range(today = toDay()) {
 }
 
 function renderShell(page) {
-  $('#navigation').innerHTML = Object.entries(pages).map(([id, item]) =>
-    `<a class="nav-link${id === page ? ' selected' : ''}" href="#${id}" ${id === page ? 'aria-current="page"' : ''}>
-      ${icon(item.icon, 20)}<span>${item.nav}</span>
-    </a>`).join('') + button('Add', {
+  const navLinks = items => Object.entries(items).map(([id, item]) =>
+    `<a class="nav-link${id === page ? ' selected' : ''}" href="#${id}" aria-label="${item.nav}" ${id === page ? 'aria-current="page"' : ''}>
+      ${icon(item.icon, 20)}<span>${item.shortNav ?? item.nav}</span>
+    </a>`).join('');
+  $('#navigation').innerHTML = navLinks(mainPages) + button('Add', {
     action: 'add', symbol: 'plus', style: 'primary', classes: 'mobile-add', attributes: 'aria-label="Add expense"',
+  });
+  $('#tools-navigation').innerHTML = navLinks(featurePages);
+  $('#mobile-tools').innerHTML = button('Tools', {
+    action: 'tools', symbol: 'spark', attributes: 'aria-haspopup="dialog" aria-controls="tools-dialog"',
   });
   $('#rail-settings').innerHTML = button('Sound ' + (state.sound ? 'on' : 'off'), {
     action: 'toggle-sound', symbol: state.sound ? 'sound' : 'mute', style: 'quiet', attributes: `aria-pressed="${state.sound}"`,
@@ -133,7 +142,7 @@ function renderMeta(page) {
   const { today, start } = range();
   const label = page === 'overview' ? dateRange(start, today) : page === 'budget' ? monthLabel(today) : '';
   $('#page-meta').innerHTML = (label ? `<span class="period">${icon('calendar', 17)}<span>${label}</span></span>` : '') +
-    (hasSamples() ? `<button type="button" class="sample-tag" data-action="settings">${label ? '' : icon('receipt', 15)} Sample data</button>` : '');
+    (hasSamples() && Object.hasOwn(mainPages, page) ? `<button type="button" class="sample-tag" data-action="settings">${label ? '' : icon('receipt', 15)} Sample data</button>` : '');
 }
 
 function panelHeader(title, controls = '') {
@@ -296,7 +305,7 @@ function transactionRows(records, emptyMessage = 'No expenses yet.') {
   const today = toDay();
   return `<ul class="transaction-list">${records.map(record => {
     const category = categoryFor(record.category);
-    const note = escapeText(String(record.note ?? '').trim() || category.label);
+    const note = escapeText(String(record.note || record.merchant || '').trim() || category.label);
     const label = record.day === today ? 'Today' : record.day === shiftDay(today, -1) ? 'Yesterday' : dayLabel(record.day);
     return `<li><button class="transaction" type="button" data-action="edit" data-id="${escapeText(record.id)}">
       ${tile(category)}<span class="transaction-info"><strong>${note}</strong>
@@ -333,7 +342,7 @@ function updateLedger() {
   if (activity.period === 'month') records = budgetStats(today).records;
   if (activity.category) records = records.filter(record => categoryFor(record.category).id === activity.category);
   const query = activity.query.trim().toLocaleLowerCase();
-  if (query) records = records.filter(record => `${record.note ?? ''} ${categoryFor(record.category).label}`.toLocaleLowerCase().includes(query));
+  if (query) records = records.filter(record => `${record.note ?? ''} ${record.merchant ?? ''} ${categoryFor(record.category).label}`.toLocaleLowerCase().includes(query));
   $('#ledger-status').textContent = `${records.length} ${records.length === 1 ? 'expense' : 'expenses'} · ${amount(sum(records))}`;
   $('#ledger-results').innerHTML = transactionRows([...records].sort(descending),
     state.records.length ? 'No expenses match these filters.' : 'Add an expense to start your transaction history.');
@@ -381,10 +390,12 @@ function renderPage(transition = false) {
   const page = currentPage();
   const changed = renderedPage !== page;
   renderedPage = page;
+  renderedDate = toDay();
   renderShell(page);
   if (page === 'overview') renderOverview();
   if (page === 'transactions') renderTransactions();
   if (page === 'budget') renderBudget();
+  features.renderers[page]?.();
   if (transition && changed) {
     if (!reducedMotion.matches) view.animate([{ opacity: 0.6, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: 'ease-out' });
     window.scrollTo(0, 0);
@@ -401,7 +412,8 @@ function focusView() {
 function refreshPage() {
   if (currentPage() === 'overview') updateOverview(true);
   else if (currentPage() === 'transactions') updateLedger();
-  else renderBudget();
+  else if (currentPage() === 'budget') renderBudget();
+  else features.renderers[currentPage()]?.();
   renderMeta(currentPage());
 }
 
@@ -439,9 +451,12 @@ function openExpense(record) {
               ${icon(item.id, 19)}<span>${item.label}</span></button>`).join('')}</div>
           </fieldset>
           <details class="optional-expense-fields" ${matchMedia('(min-width: 480px)').matches ? 'open' : ''}>
-            <summary>Note and date ${icon('down', 16)}</summary>
+            <summary>Expense details ${icon('down', 16)}</summary>
             <label class="detail-field">Note <span>(optional)</span>
               <input type="text" id="expense-note" autocomplete="off" maxlength="120" placeholder="What was it for?" value="${escapeText(record?.note)}">
+            </label>
+            <label class="detail-field">Merchant <span>(optional)</span>
+              <input type="text" id="expense-merchant" autocomplete="off" maxlength="80" placeholder="Where did you spend?" value="${escapeText(record?.merchant)}">
             </label>
             <label class="detail-field date-field">Date
               <input type="date" id="expense-date" required max="${toDay()}" value="${record?.day ?? toDay()}">
@@ -493,6 +508,7 @@ function saveExpense(event) {
     return expenseError('Choose today or an earlier date.', dateInput);
   }
   const note = $('#expense-note').value.trim();
+  const merchant = $('#expense-merchant').value.trim();
   const edit = draft.record;
   if (edit && !state.records.some(item => item.id === edit.id)) {
     expenseDialog.close();
@@ -500,7 +516,10 @@ function saveExpense(event) {
     notify('This expense was removed in another tab.', 'close');
     return;
   }
-  const record = { id: edit?.id ?? crypto.randomUUID(), cents, category: draft.category, day, note, createdAt: edit?.createdAt ?? Date.now() };
+  const record = {
+    ...edit, id: edit?.id ?? crypto.randomUUID(), cents, category: draft.category, day, note, merchant,
+    createdAt: edit?.createdAt ?? Date.now(),
+  };
   const records = edit ? state.records.map(item => item.id === edit.id ? record : item) : [...state.records, record];
   if (!commit({ records, lastCategory: draft.category })) return;
   audio('save');
@@ -555,7 +574,12 @@ function showTransactions(category = '') {
   else location.hash = 'transactions';
 }
 
+const features = createFeatures({
+  view, getState: () => state, commit, button, panelHeader, modalHead, escapeText, transactionRows, audio, notify,
+});
+
 const actions = {
+  ...features.actions,
   add: () => openExpense(),
   edit: control => {
     const record = state.records.find(item => item.id === control.dataset.id);
@@ -620,7 +644,7 @@ const actions = {
 document.addEventListener('click', event => {
   const control = event.target.closest('[data-action]');
   if (control) {
-    if (!['key', 'toggle-sound'].includes(control.dataset.action)) audio();
+    if (!['key', 'toggle-sound', 'wrapped-slide'].includes(control.dataset.action)) audio();
     actions[control.dataset.action]?.(control);
     return;
   }
@@ -714,14 +738,29 @@ window.addEventListener('storage', event => {
   if (!document.querySelector('dialog[open]')) renderPage();
 });
 
+function refreshDate() {
+  if (renderedDate !== toDay() && !document.querySelector('dialog[open]')) renderPage();
+}
+
+function scheduleDateRefresh() {
+  const nextDay = fromDay(shiftDay(toDay(), 1));
+  setTimeout(() => {
+    refreshDate();
+    scheduleDateRefresh();
+  }, nextDay.getTime() - Date.now() + 50);
+}
+
+document.addEventListener('visibilitychange', refreshDate);
+document.addEventListener('close', refreshDate, true);
+
 if (!localStorageAvailable()) notify('Browser storage is unavailable.', 'close');
 renderPage();
+scheduleDateRefresh();
 
 function localStorageAvailable() {
   try {
-    if (localStorage.getItem(storageKey)) return true;
-    return commit();
-  } catch {
-    return false;
-  }
+    const existing = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+    if (existing?.trackingStart === state.trackingStart) return true;
+  } catch { /* The write below handles an unavailable store. */ }
+  return commit();
 }

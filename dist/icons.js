@@ -1,4 +1,11 @@
 const paths = {
+  streak: '<path d="M13 2c1 5-3 6-3 10 0 2 1 3 2 3 2 0 3-2 3-4 2 2 4 4 4 7a7 7 0 0 1-14 0c0-5 4-7 5-10 1 1 1 2 1 3 2-3 3-5 2-9Z"/>',
+  spark: '<path d="M12 2a9 9 0 0 0 10 10 9 9 0 0 0-10 10A9 9 0 0 0 2 12 9 9 0 0 0 12 2Z"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+  share: '<path d="M12 15V3m-4 4 4-4 4 4M7 11H4v9h16v-9h-3"/>',
+  play: '<path d="m8 4 12 8-12 8V4Z"/>',
+  minus: '<path d="M5 12h14"/>',
   overview: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   receipt: '<path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21V3Zm4 5h6m-6 4h6m-6 4h3"/>',
   budget: '<path d="M4 7V5.5l13-2v3.2M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm16 5h-5a1.5 1.5 0 1 0 0 3h5"/>',
