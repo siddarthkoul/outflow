@@ -1,11 +1,11 @@
-import { icon } from './icons.js?v=4';
+import { icon } from './icons.js?v=5';
 import {
   amount, categories, categoryFor, categoryTotals, chartBuckets, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
-} from './model.js?v=4';
+} from './model.js?v=5';
 import { playSound } from './sound.js';
-import { createFeatures, featurePages } from './features.js?v=4';
+import { createFeatures, featurePages, sampleRecapRoute } from './features.js?v=5';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -23,12 +23,16 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const moneyAnimation = new WeakMap();
 let state = readState(toDay());
 let activity = { query: '', category: '', period: '' };
-let renderedPage;
+let renderedRoute;
 let renderedDate;
 let draft;
 let toastTimer;
 
-const currentPage = () => Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+const currentPage = () => {
+  if (location.hash === sampleRecapRoute) return 'wrapped';
+  const page = location.hash.slice(1);
+  return Object.hasOwn(pages, page) ? page : 'overview';
+};
 const hasSamples = () => state.sampleBudget || state.records.some(record => record.sample);
 const audio = kind => { if (state.sound) playSound(kind); };
 
@@ -389,8 +393,9 @@ function renderBudget() {
 
 function renderPage(transition = false) {
   const page = currentPage();
-  const changed = renderedPage !== page;
-  renderedPage = page;
+  const route = location.hash || '#overview';
+  const changed = renderedRoute !== route;
+  renderedRoute = route;
   renderedDate = toDay();
   renderShell(page);
   if (page === 'overview') renderOverview();

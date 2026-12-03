@@ -1,4 +1,4 @@
-import { amount, categoryFor } from './model.js?v=4';
+import { amount, categoryFor } from './model.js?v=5';
 
 function fitText(context, value, limit) {
   if (context.measureText(value).width <= limit) return value;
@@ -35,7 +35,7 @@ export async function recapCard(recap) {
     context.fillText(fitText(context, value, maxWidth), x, y);
   }
 
-  text('OUTFLOW WRAPPED', 94, 113, '800 29px "DM Sans"', white);
+  text(recap.sample ? 'OUTFLOW WRAPPED · SAMPLE RECAP' : 'OUTFLOW WRAPPED', 94, 113, '800 29px "DM Sans"', white);
   text(recap.label, 94, 214, '400 76px "DM Serif"', white);
   text('TOTAL SPENDING', 94, 276, '750 23px "DM Sans"', white);
   text(amount(recap.total), 89, 365, '900 82px "DM Sans"', white);
@@ -66,5 +66,5 @@ export async function recapCard(recap) {
 
   const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
   if (!png) throw new Error('PNG export unavailable');
-  return new File([png], `outflow-wrapped-${recap.period}.png`, { type: 'image/png' });
+  return new File([png], `outflow-wrapped-${recap.sample ? 'sample-' : ''}${recap.period}.png`, { type: 'image/png' });
 }

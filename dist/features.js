@@ -1,12 +1,33 @@
-import { icon } from './icons.js?v=4';
-import { amount, categoryFor, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=4';
-import { goalProgress, makeRecap, monthStart, personalExpenses, recapPeriods, shiftMonth, streakStats } from './insights.js?v=4';
-import { recapCard } from './recap-card.js?v=4';
+import { icon } from './icons.js?v=5';
+import { amount, categoryFor, dayLabel, demoRecords, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=5';
+import { goalProgress, makeRecap, monthStart, personalExpenses, recapPeriods, shiftMonth, streakStats } from './insights.js?v=5';
+import { recapCard } from './recap-card.js?v=5';
+
+export const sampleRecapRoute = '#wrapped-sample';
 
 export const featurePages = {
   streaks: { nav: 'No-spend streaks', shortNav: 'Streaks', title: 'No-spend streaks', icon: 'streak' },
   wrapped: { nav: 'OUTFLOW Wrapped', shortNav: 'Wrapped', title: 'OUTFLOW Wrapped', icon: 'spark' },
   savings: { nav: 'Savings goals', shortNav: 'Savings', title: 'Savings goals', icon: 'target' },
+};
+
+const sampleMerchants = {
+  'Blue Tokai Coffee': 'Blue Tokai Coffee',
+  'Uber ride': 'Uber',
+  'Sunday Supply': 'Sunday Supply',
+  Groceries: 'Market Lane',
+  'Coffee and breakfast': 'Blue Tokai Coffee',
+  'Dinner out': 'Juniper Kitchen',
+  'Internet bill': 'City Broadband',
+  'Electricity bill': 'City Utilities',
+  'Bookshop': 'Paper Trail Books',
+  food: 'Market Lane',
+  shopping: 'Sunday Supply',
+  transport: 'City Transit',
+  bills: 'City Utilities',
+  fun: 'Parkside Cinema',
+  health: 'Wellness Pharmacy',
+  other: 'Corner Store',
 };
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -22,6 +43,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
   let selectedDay = toDay();
   let selectedMonth = monthStart(selectedDay);
   let activeReport;
+  let sampleSelection = {};
   let preparedCard;
   let readyCard;
   let storyIndex = 0;
@@ -127,19 +149,25 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
     </div>`;
   }
 
-  function periodSelection() {
-    const { trackingStart, recap } = getState();
+  function periodSelection(recap, trackingStart, through) {
     const mode = recap.mode === 'year' ? 'year' : 'month';
-    const periods = recapPeriods(mode, trackingStart, toDay());
+    const periods = recapPeriods(mode, trackingStart, through);
     const saved = recap[mode];
     return { mode, periods, period: periods.find(item => item.value === saved)?.value ?? periods[0].value };
   }
 
   function renderWrapped() {
+    const sample = location.hash === sampleRecapRoute;
+    const today = toDay();
+    const through = sample ? shiftDay(monthStart(today), -1) : today;
     const state = getState();
-    const { mode, periods, period } = periodSelection();
-    activeReport = makeRecap(personalExpenses(state.records), mode, period, state.trackingStart, toDay());
-    const report = activeReport;
+    const records = sample ? demoRecords(through).map(record => ({
+      ...record, merchant: sampleMerchants[record.note] ?? sampleMerchants[record.category],
+    })) : personalExpenses(state.records);
+    const trackingStart = sample ? records.at(-1).day : state.trackingStart;
+    const { mode, periods, period } = periodSelection(sample ? sampleSelection : state.recap, trackingStart, through);
+    const report = { ...makeRecap(records, mode, period, trackingStart, through, { completeThrough: sample }), sample };
+    activeReport = report;
     readyCard = null;
     preparedCard = recapCard(report).then(file => {
       if (report === activeReport) readyCard = file;
@@ -157,14 +185,17 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
       </div>
       <div class="split wrapped-layout">
         <section class="panel wrapped-cover">
-          <span class="wrapped-mark">OUTFLOW<span>.</span></span>
+          <span class="wrapped-mark">OUTFLOW<span>.</span>${sample ? ' · SAMPLE RECAP' : ''}</span>
           <h2>${report.label}</h2>
           <div class="wrapped-cover-amount">${amount(report.total)}</div>
           <p>${countLabel(report.count, 'expense')} over ${countLabel(report.days, 'tracked day')}</p>
-          ${button('Play recap', { action: 'wrapped-play', symbol: 'play', classes: 'wrapped-play' })}
+          <div class="feature-actions">
+            ${button('Play recap', { action: 'wrapped-play', symbol: 'play', classes: 'wrapped-play' })}
+            ${button(sample ? 'Back to my recap' : 'View sample recap', { action: 'wrapped-toggle-sample', classes: 'wrapped-play' })}
+          </div>
         </section>
         <section class="panel recap-panel">
-          ${panelHeader('Your recap card', icon('receipt', 23))}
+          ${panelHeader(sample ? 'Sample recap card' : 'Your recap card', icon('receipt', 23))}
           <dl class="recap-summary">
             <div><dt>Daily average</dt><dd>${amount(report.daily)}</dd></div>
             <div><dt>Top merchant</dt><dd>${escapeText(report.topMerchant?.label ?? 'No merchant names')}</dd></div>
@@ -188,7 +219,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
       if (!file) throw new Error('Card could not be generated');
       if (share && navigator.share && navigator.canShare?.({ files: [file] })) {
         try {
-          await navigator.share({ files: [file], title: 'OUTFLOW Wrapped' });
+          await navigator.share({ files: [file], title: activeReport.sample ? 'OUTFLOW Wrapped sample' : 'OUTFLOW Wrapped' });
           return;
         } catch (error) {
           if (error.name === 'AbortError') return;
@@ -237,7 +268,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
     storyIndex = 0;
     story.innerHTML = `
       <header class="story-header">
-        <div><strong id="wrapped-title">OUTFLOW Wrapped</strong><span>${report.label}</span></div>
+        <div><strong id="wrapped-title">OUTFLOW Wrapped</strong><span>${report.sample ? 'Sample recap · ' : ''}${report.label}</span></div>
         ${button('', { action: 'close', symbol: 'close', classes: 'icon-button', attributes: 'aria-label="Close recap"' })}
       </header>
       <div class="story-progress" aria-hidden="true">${slides.map(() => '<span></span>').join('')}</div>
@@ -400,8 +431,8 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
   });
 
   function selectRecap(selection, focus) {
-    const recap = { ...getState().recap, ...selection };
-    if (!commit({ recap })) return;
+    if (activeReport.sample) sampleSelection = { ...sampleSelection, ...selection };
+    else if (!commit({ recap: { ...getState().recap, ...selection } })) return;
     renderWrapped();
     $(focus)?.focus();
   }
@@ -409,7 +440,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
   view.addEventListener('change', event => {
     if (event.target.id !== 'wrapped-period') return;
     audio();
-    selectRecap({ [periodSelection().mode]: event.target.value }, '#wrapped-period');
+    selectRecap({ [activeReport.mode]: event.target.value }, '#wrapped-period');
   });
 
   return {
@@ -429,6 +460,9 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
       },
       'wrapped-mode': control => selectRecap({ mode: control.dataset.mode }, `[data-mode="${control.dataset.mode}"]`),
       'wrapped-play': openStory,
+      'wrapped-toggle-sample': () => {
+        location.hash = activeReport.sample ? '#wrapped' : sampleRecapRoute;
+      },
       'wrapped-slide': control => advanceStory(control.dataset.step),
       'wrapped-download': () => exportRecap(false),
       'wrapped-share': () => exportRecap(true),

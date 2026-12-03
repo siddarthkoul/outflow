@@ -81,7 +81,7 @@ export function parseAmount(value) {
   return Number(rupees) * 100 + Number(paise.padEnd(2, '0'));
 }
 
-function demoRecords(today) {
+export function demoRecords(today) {
   const recent = [
     [0, 54000, 'food', 'Blue Tokai Coffee'],
     [0, 38200, 'transport', 'Uber ride'],

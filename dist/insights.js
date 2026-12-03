@@ -1,4 +1,4 @@
-import { categoryTotals, during, fromDay, monthLabel, shiftDay, sum, toDay } from './model.js?v=4';
+import { categoryTotals, during, fromDay, monthLabel, shiftDay, sum, toDay } from './model.js?v=5';
 
 const calendarOrdinal = day => {
   const [year, month, date] = day.split('-').map(Number);
@@ -52,14 +52,15 @@ export function recapPeriods(mode, trackingStart, today) {
   return periods;
 }
 
-export function makeRecap(records, mode, period, trackingStart, today) {
+export function makeRecap(records, mode, period, trackingStart, today, { completeThrough = false } = {}) {
   const first = mode === 'year' ? period + '-01-01' : period + '-01';
   const last = mode === 'year' ? period + '-12-31' : shiftDay(shiftMonth(first, 1), -1);
   const start = first > trackingStart ? first : trackingStart;
   const end = last < today ? last : today;
   const expenses = during(records, start, end);
   const days = daysBetween(start, end) + 1;
-  const completedDays = days - (end === today ? 1 : 0);
+  const openDay = end === today && !completeThrough;
+  const completedDays = days - (openDay ? 1 : 0);
   const spent = sum(expenses);
   const distinctDays = new Set(expenses.map(record => record.day));
   const onWeekdays = Array(7).fill(0);
@@ -80,7 +81,7 @@ export function makeRecap(records, mode, period, trackingStart, today) {
 
   const topMerchant = [...merchants.values()].sort((a, b) => b.cents - a.cents || a.label.localeCompare(b.label))[0];
   const busiest = onWeekdays.indexOf(Math.max(...onWeekdays));
-  const spentCompletedDays = distinctDays.size - (end === today && distinctDays.has(today) ? 1 : 0);
+  const spentCompletedDays = distinctDays.size - (openDay && distinctDays.has(today) ? 1 : 0);
   return {
     period, mode, label: mode === 'year' ? period : monthLabel(first),
     count: expenses.length, total: spent, daily: Math.round(spent / days),
