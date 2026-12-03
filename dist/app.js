@@ -1,11 +1,11 @@
-import { icon } from './icons.js';
+import { icon } from './icons.js?v=4';
 import {
   amount, categories, categoryFor, categoryTotals, chartBuckets, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
-} from './model.js';
+} from './model.js?v=4';
 import { playSound } from './sound.js';
-import { createFeatures, featurePages } from './features.js';
+import { createFeatures, featurePages } from './features.js?v=4';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -122,15 +122,16 @@ function renderShell(page) {
     action: 'add', symbol: 'plus', style: 'primary', classes: 'mobile-add', attributes: 'aria-label="Add expense"',
   });
   $('#tools-navigation').innerHTML = navLinks(featurePages);
-  $('#mobile-tools').innerHTML = button('Tools', {
+  const toolsButton = button('Tools', {
     action: 'tools', symbol: 'spark', attributes: 'aria-haspopup="dialog" aria-controls="tools-dialog"',
   });
+  $('#mobile-tools').innerHTML = toolsButton;
   $('#rail-settings').innerHTML = button('Sound ' + (state.sound ? 'on' : 'off'), {
     action: 'toggle-sound', symbol: state.sound ? 'sound' : 'mute', style: 'quiet', attributes: `aria-pressed="${state.sound}"`,
   });
   $('#page-title').textContent = pages[page].title;
   document.title = `${pages[page].title} · OUTFLOW`;
-  $('#page-actions').innerHTML = button('', {
+  $('#page-actions').innerHTML = '<div class="desktop-tools">' + toolsButton + '</div>' + button('', {
     action: 'settings', symbol: 'settings', classes: 'settings-button', attributes: 'aria-label="Settings" title="Settings"',
   }) + button('Add expense', {
     action: 'add', symbol: 'plus', style: 'primary', classes: 'head-add', attributes: 'title="Add expense (N)"',

@@ -1,9 +1,9 @@
 .mobile-brand-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 9px; }
 #mobile-tools { padding-right: 3px; }
-#mobile-tools .key-button { min-height: 29px; padding: 0 7px; gap: 4px; font-size: .78rem; box-shadow: 2px 2px 0 var(--ink); }
+#mobile-tools .key-button { min-height: 36px; padding: 0 10px; gap: 5px; box-shadow: 2px 2px 0 var(--ink); }
 #mobile-tools .key-button:active { box-shadow: 0 0 0 var(--ink); }
 #mobile-tools .icon { width: 15px; height: 15px; }
-.tools-navigation { display: none; }
+.tools-navigation, .desktop-tools { display: none; }
 .tools-menu { display: grid; gap: 8px; padding: 2px 3px 4px 0; }
 .tool-link {
   display: flex;
@@ -252,6 +252,8 @@
 }
 @media (min-width: 960px) {
   .mobile-brand-bar { display: none; }
+  .desktop-tools { display: block; }
+  .desktop-tools .key-button { min-height: 47px; }
   .tools-navigation { display: flex; margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--rule); }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -1,4 +1,4 @@
-import { amount, categoryFor } from './model.js';
+import { amount, categoryFor } from './model.js?v=4';
 
 function fitText(context, value, limit) {
   if (context.measureText(value).width <= limit) return value;

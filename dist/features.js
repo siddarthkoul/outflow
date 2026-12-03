@@ -1,7 +1,7 @@
-import { icon } from './icons.js';
-import { amount, categoryFor, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js';
-import { goalProgress, makeRecap, monthStart, personalExpenses, recapPeriods, shiftMonth, streakStats } from './insights.js';
-import { recapCard } from './recap-card.js';
+import { icon } from './icons.js?v=4';
+import { amount, categoryFor, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=4';
+import { goalProgress, makeRecap, monthStart, personalExpenses, recapPeriods, shiftMonth, streakStats } from './insights.js?v=4';
+import { recapCard } from './recap-card.js?v=4';
 
 export const featurePages = {
   streaks: { nav: 'No-spend streaks', shortNav: 'Streaks', title: 'No-spend streaks', icon: 'streak' },
