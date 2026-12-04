@@ -1,5 +1,5 @@
-import { amount, categories, categoryFor, dayLabel, fromDay, isDay, parseAmount, shiftDay, toDay } from './model.js?v=7';
-import { icon } from './icons.js?v=7';
+import { amount, categories, categoryFor, dayLabel, fromDay, isDay, parseAmount, shiftDay, toDay } from './model.js?v=8';
+import { icon } from './icons.js?v=8';
 
 const units = { day: 'days', week: 'weeks', month: 'months', year: 'years' };
 const yearlyCycles = { day: 365.2425, week: 365.2425 / 7, month: 12, year: 1 };

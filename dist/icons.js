@@ -1,4 +1,7 @@
 const paths = {
+  grip: '<path d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" stroke-width="3"/>',
+  up: '<path d="m6 15 6-7 6 7"/>',
+  layout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-11 0v11"/>',
   repeat: '<path d="M20 11a8 8 0 0 0-14-5L4 8m0-5v5h5m-5 5a8 8 0 0 0 14 5l2-2m0 5v-5h-5"/>',
   streak: '<path d="M13 2c1 5-3 6-3 10 0 2 1 3 2 3 2 0 3-2 3-4 2 2 4 4 4 7a7 7 0 0 1-14 0c0-5 4-7 5-10 1 1 1 2 1 3 2-3 3-5 2-9Z"/>',
   spark: '<path d="M12 2a9 9 0 0 0 10 10 9 9 0 0 0-10 10A9 9 0 0 0 2 12 9 9 0 0 0 12 2Z"/>',

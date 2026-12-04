@@ -1,4 +1,4 @@
-import { during, fromDay, shiftDay, sum, toDay } from './model.js?v=7';
+import { during, fromDay, shiftDay, sum, toDay } from './model.js?v=8';
 
 const calendarOrdinal = day => {
   const [year, month, date] = day.split('-').map(Number);

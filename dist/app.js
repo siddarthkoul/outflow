@@ -1,13 +1,15 @@
-import { icon } from './icons.js?v=7';
+import { icon } from './icons.js?v=8';
 import {
   amount, categories, categoryFor, categoryTotals, chartBuckets, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
-} from './model.js?v=7';
-import { playSound } from './sound.js?v=7';
-import { createFeatures, featurePages } from './features.js?v=7';
+} from './model.js?v=8';
+import { playSound } from './sound.js?v=8';
+import { createFeatures, featurePages } from './features.js?v=8';
 
-import { createRecurring, collectDue } from './recurring.js?v=7';
+import { createRecurring, collectDue } from './recurring.js?v=8';
+import { createDashboard } from './widgets.js?v=8';
+import { goalProgress, personalExpenses, streakStats } from './insights.js?v=8';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -161,57 +163,55 @@ function rangeControl(kind, label) {
 }
 
 function renderOverview() {
-  view.innerHTML = `
-    <div class="overview">
-      <div class="split summary-grid">
-        <section class="panel total-card" aria-labelledby="total-heading">
-          <div class="total-copy">
-            <div class="panel-head"><h2 id="total-heading">Total spending</h2>${rangeControl("totalDays", "Total spending range")}</div>
-            <div class="total-number" data-money="total"></div>
-            <div class="hero-footer" id="spend-comparison"></div>
-          </div>
-          <div class="total-art" aria-hidden="true"><i></i><i></i><i></i></div>
-        </section>
-        <div class="quick-stats">
-          <section class="panel stat average">
-            <span class="stat-icon">${icon('trend', 23)}</span>
-            <div><h2>Average daily spending</h2><div class="stat-number" data-money="average"></div></div>
-            <span class="stat-detail" id="average-detail"></span>
-          </section>
-          <section class="panel stat today">
-            <span class="stat-icon">${icon('sun', 23)}</span>
-            <div><h2>Today’s spending</h2><div class="stat-number" data-money="today"></div></div>
-            <span class="stat-detail" id="today-detail"></span>
-          </section>
+  dashboard.render({
+    total: `<section class="panel total-card" aria-labelledby="total-heading">
+      <div class="total-copy">
+        <div class="panel-head"><h2 id="total-heading">Total spending</h2>${rangeControl("totalDays", "Total spending range")}</div>
+        <div class="total-number" data-money="total"></div>
+        <div class="hero-footer" id="spend-comparison"></div>
+      </div>
+      <div class="total-art" aria-hidden="true"><i></i><i></i><i></i></div>
+    </section>`,
+    average: `<section class="panel stat average">
+      <span class="stat-icon">${icon('trend', 23)}</span>
+      <div><h2>Average daily spending</h2><div class="stat-number" data-money="average"></div></div>
+      <span class="stat-detail" id="average-detail"></span>
+    </section>`,
+    today: `<section class="panel stat today">
+      <span class="stat-icon">${icon('sun', 23)}</span>
+      <div><h2>Today’s spending</h2><div class="stat-number" data-money="today"></div></div>
+      <span class="stat-detail" id="today-detail"></span>
+    </section>`,
+    trends: `<section class="panel trend-panel">
+      ${panelHeader('Spending trends', rangeControl('days', 'Spending trends range'))}
+      <div class="trend-subhead" id="trend-subhead"></div>
+      <div class="chart" id="chart">
+        <div class="chart-axis" id="chart-axis" aria-hidden="true"></div>
+        <div class="chart-track">
+          <div class="chart-grid" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+          <div class="chart-bars" id="chart-bars" role="group" aria-label="Spending by date"></div>
         </div>
       </div>
-      <div class="split insights-grid">
-        <section class="panel trend-panel">
-          ${panelHeader('Spending trends', rangeControl('days', 'Spending trends range'))}
-          <div class="trend-subhead" id="trend-subhead"></div>
-          <div class="chart" id="chart">
-            <div class="chart-axis" id="chart-axis" aria-hidden="true"></div>
-            <div class="chart-track">
-              <div class="chart-grid" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
-              <div class="chart-bars" id="chart-bars" role="group" aria-label="Spending by date"></div>
-            </div>
-          </div>
-          <div class="chart-tooltip" id="chart-tooltip" role="status"></div>
-        </section>
-        <section class="panel categories-panel">
-          ${panelHeader('Where my money goes')}
-          <div id="category-summary"></div>
-        </section>
-      </div>
-      <div class="split records-grid">
-        <section class="panel recent-panel">
-          ${panelHeader('Recent transactions', '<a class="text-link" data-link="all-transactions" href="#transactions">View all</a>')}
-          <div id="recent"></div>
-        </section>
-        <section class="panel recurring-panel" id="recurring-summary"></section>
-      </div>
-      <section class="panel budget-panel" id="budget-summary"></section>
-    </div>`;
+      <div class="chart-tooltip" id="chart-tooltip" role="status"></div>
+    </section>`,
+    categories: `<section class="panel categories-panel">
+      ${panelHeader('Where my money goes')}
+      <div id="category-summary"></div>
+    </section>`,
+    recent: `<section class="panel recent-panel">
+      ${panelHeader('Recent transactions', '<a class="text-link" data-link="all-transactions" href="#transactions">View all</a>')}
+      <div id="recent"></div>
+    </section>`,
+    budget: `<section class="panel budget-panel" id="budget-summary"></section>`,
+    recurring: `<section class="panel recurring-panel" id="recurring-summary"></section>`,
+    count: `<section class="panel stat">
+      <span class="stat-icon">${icon('receipt', 22)}</span>
+      <div><h2>Transaction count</h2><div class="stat-number" id="widget-transaction-count"></div></div>
+      <span class="stat-detail" id="widget-count-detail"></span>
+    </section>`,
+    streaks: `<section class="panel" id="widget-streaks"></section>`,
+    savings: `<section class="panel" id="widget-savings"></section>`,
+  });
   updateOverview();
 }
 
@@ -227,6 +227,8 @@ function updateOverview(animate = false, scope = "all") {
     money('average', Math.round(total / state.totalDays), { animate });
     money('today', sum(todayRecords), { animate });
     $('#average-detail').textContent = `Last ${state.totalDays} days`;
+    $('#widget-transaction-count').textContent = records.length.toLocaleString('en-IN');
+    $('#widget-count-detail').textContent = `Last ${state.totalDays} days`;
     $('#today-detail').textContent = `${todayRecords.length} ${todayRecords.length === 1 ? 'expense' : 'expenses'}`;
 
     const difference = prior ? Math.round(100 * (total - prior) / prior) : 0;
@@ -251,6 +253,17 @@ function updateOverview(animate = false, scope = "all") {
   }
   if (scope !== "all") return;
   $('#recent').innerHTML = transactionRows([...state.records].sort(descending).slice(0, 4));
+  const streak = streakStats(personalExpenses(state.records), state.trackingStart, today);
+  $('#widget-streaks').innerHTML = panelHeader('No-spend streaks', '<a class="text-link" data-link="streaks" href="#streaks">View streaks</a>') +
+    `<div class="widget-streak-value"><strong>${streak.current}</strong> ${streak.current === 1 ? 'day' : 'days'} in a row</div>
+      <p class="feature-note">Longest ${streak.longest} · This month ${streak.thisMonth}</p>`;
+  $('#widget-savings').innerHTML = panelHeader('Savings goals', '<a class="text-link" data-link="savings" href="#savings">View goals</a>') +
+    (state.goals.length ? `<ul class="widget-goals">${state.goals.slice(0, 3).map(goal => {
+      const progress = goalProgress(goal, today);
+      return `<li><div><strong>${escapeText(goal.name)}</strong><span>${amount(progress.saved)} of ${amount(goal.target)}</span></div>
+        <div class="budget-meter" role="meter" aria-label="${escapeText(goal.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.percentage}">
+          <span style="width:${progress.percentage}%"></span></div></li>`;
+    }).join('')}</ul>` : '<p class="empty-state">Create a savings goal to see its progress here.</p>');
   $('#recurring-summary').innerHTML = recurring.summary();
   const budget = $('#budget-summary');
   const oldWidth = budget.querySelector('.budget-meter span')?.style.width;
@@ -264,6 +277,7 @@ function renderChart(records, today) {
   const buckets = chartBuckets(records, today, state.days);
   const ceiling = chartCeiling(Math.max(...buckets.map(bucket => bucket.cents)));
   const bars = $('#chart-bars');
+  bars.dataset.range = state.days;
   const axisNumber = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 2 });
   $('#chart-axis').innerHTML = [1, 0.75, 0.5, 0.25, 0].map(ratio =>
     `<span>₹${axisNumber.format(ceiling * ratio / 100)}</span>`).join('');
@@ -637,7 +651,13 @@ function syncRecurring() {
   else run();
 }
 
+const dashboard = createDashboard({
+  view, getLayout: () => state.dashboard, saveLayout: layout => commit({ dashboard: layout }),
+  button, modalHead, notify, reducedMotion,
+});
+
 const actions = {
+  ...dashboard.actions,
   ...features.actions,
   ...recurring.actions,
   add: () => openExpense(),

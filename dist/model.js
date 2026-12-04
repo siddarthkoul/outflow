@@ -139,6 +139,7 @@ export function readState(today) {
         Number.isSafeInteger(record.cents) && record.cents > 0);
       return {
         records,
+        dashboard: Array.isArray(saved.dashboard) ? saved.dashboard : null,
         budget: Number.isSafeInteger(saved.budget) && saved.budget > 0 ? saved.budget : null,
         sampleBudget: saved.sampleBudget === true,
         sound: saved.sound !== false,
@@ -155,6 +156,6 @@ export function readState(today) {
   } catch { /* A blocked or malformed browser store can be replaced on the next successful save. */ }
   return {
     records: demoRecords(today), budget: 3500000, sampleBudget: true, sound: true, volume: 28, days: 30, totalDays: 7, recurring: [], lastCategory: null,
-    trackingStart: today, celebratedStreak: 0, goals: [],
+    dashboard: null, trackingStart: today, celebratedStreak: 0, goals: [],
   };
 }
