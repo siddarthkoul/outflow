@@ -1,26 +1,33 @@
-import { icon } from './icons.js?v=8';
+import { icon } from './icons.js?v=9';
 
 const sizes = ['small', 'medium', 'large'];
 const definitions = [
   ['total', 'Total Spending', 'medium', true],
-  ['average', 'Average Daily Spending', 'small', true],
   ['today', 'Today’s Spending', 'small', true],
+  ['average', 'Average Daily Spending', 'small', true],
+  ['budget', 'Remaining Budget', 'small', true],
+  ['count', 'Transaction Count', 'small', true],
   ['trends', 'Spending Trends', 'medium', true],
   ['categories', 'Category Breakdown', 'medium', true],
+  ['streaks', 'No-Spend Streaks', 'medium', true],
+  ['savings', 'Savings Goals', 'medium', true],
   ['recent', 'Recent Transactions', 'medium', true],
-  ['budget', 'Remaining Budget', 'medium', true],
-  ['count', 'Transaction Count', 'small', false],
-  ['streaks', 'No-Spend Streaks', 'small', false],
-  ['savings', 'Savings Goals', 'medium', false],
   ['recurring', 'Recurring Expenses', 'medium', false],
 ];
+const oldDefaultOrder = ['total', 'average', 'today', 'trends', 'categories', 'recent', 'budget', 'count', 'streaks', 'savings', 'recurring'];
+const oldSmallWidgets = new Set(['average', 'today', 'count', 'streaks']);
 const defaults = definitions.map(([id, , size, visible]) => ({ id, size, visible }));
 const labels = Object.fromEntries(definitions.map(([id, label]) => [id, label]));
 
 export function normalizeLayout(saved) {
+  // A saved copy of the previous preset follows the new default. Custom layouts keep their choices.
+  if (Array.isArray(saved) && saved.length === oldDefaultOrder.length && saved.every((item, index) =>
+    item?.id === oldDefaultOrder[index] && item.size === (oldSmallWidgets.has(item.id) ? 'small' : 'medium') &&
+    item.visible === (index < 7))) return defaults.slice();
   const remaining = new Map(defaults.map(item => [item.id, item]));
   const layout = [];
-  for (const item of Array.isArray(saved) ? saved : []) {
+  const items = Array.isArray(saved) ? saved : saved?.widgets;
+  for (const item of Array.isArray(items) ? items : []) {
     if (!item || !remaining.has(item.id)) continue;
     const original = remaining.get(item.id);
     layout.push({
@@ -104,6 +111,9 @@ export function createDashboard({ view, getLayout, saveLayout, button, modalHead
     layout = next;
     const focused = document.activeElement;
     const visible = layout.filter(item => item.visible);
+    const reference = defaults.filter(item => item.visible);
+    grid.classList.toggle('reference-layout', visible.length === reference.length && visible.every((item, index) =>
+      item.id === reference[index].id && item.size === reference[index].size));
     const visibleIndex = new Map(visible.map((item, index) => [item.id, index]));
     layout.forEach((item, index) => {
       const card = cards.get(item.id);

@@ -1,6 +1,6 @@
-import { icon } from './icons.js?v=8';
-import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=8';
-import { goalProgress, monthStart, personalExpenses, shiftMonth, streakStats } from './insights.js?v=8';
+import { icon } from './icons.js?v=9';
+import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=9';
+import { goalProgress, monthStart, personalExpenses, shiftMonth, streakDayStatus, streakStats } from './insights.js?v=9';
 
 export const featurePages = {
   streaks: { nav: 'No-spend streaks', shortNav: 'Streaks', title: 'No-spend streaks', icon: 'streak' },
@@ -59,7 +59,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
     const leading = (fromDay(selectedMonth).getDay() + 6) % 7;
     const cells = Array.from({ length: fromDay(lastOfMonth).getDate() }, (_, index) => {
       const day = shiftDay(selectedMonth, index);
-      const status = day < state.trackingStart || day > today ? 'untracked' : spending.has(day) ? 'spent' : day === today ? 'pending' : 'clear';
+      const status = streakDayStatus(day, state.trackingStart, today, spending.has(day));
       const label = {
         untracked: 'Outside tracking dates', spent: `Spent ${amount(spending.get(day) ?? 0)}`,
         pending: 'In progress', clear: 'No spending',

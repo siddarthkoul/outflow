@@ -685,7 +685,7 @@ noscript { display: block; padding: 20px; }
   .nav-link:hover { background: var(--panel-raised); color: var(--text); }
   .nav-link.selected { box-shadow: none; }
   .nav .mobile-add { display: none; }
-  .rail-foot { display: block; margin-top: auto; border-top: 1px solid var(--rule); padding-top: 10px; }
+  .rail-foot { display: block; margin-top: auto; padding-top: 10px; }
   .rail-foot .key-button { width: 100%; justify-content: flex-start; padding-left: 9px; }
   .workspace { padding: 33px 27px 38px; max-width: 1355px; }
   .head-actions .head-add { display: inline-flex; min-height: 47px; padding-inline: 17px; }

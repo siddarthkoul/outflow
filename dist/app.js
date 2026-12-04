@@ -1,15 +1,15 @@
-import { icon } from './icons.js?v=8';
+import { icon } from './icons.js?v=9';
 import {
   amount, categories, categoryFor, categoryTotals, chartBuckets, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
-} from './model.js?v=8';
-import { playSound } from './sound.js?v=8';
-import { createFeatures, featurePages } from './features.js?v=8';
+} from './model.js?v=9';
+import { playSound } from './sound.js?v=9';
+import { createFeatures, featurePages } from './features.js?v=9';
 
-import { createRecurring, collectDue } from './recurring.js?v=8';
-import { createDashboard } from './widgets.js?v=8';
-import { goalProgress, personalExpenses, streakStats } from './insights.js?v=8';
+import { createRecurring, collectDue } from './recurring.js?v=9';
+import { createDashboard } from './widgets.js?v=9';
+import { goalProgress, personalExpenses, streakDayStatus, streakStats } from './insights.js?v=9';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -178,7 +178,7 @@ function renderOverview() {
       <span class="stat-detail" id="average-detail"></span>
     </section>`,
     today: `<section class="panel stat today">
-      <span class="stat-icon">${icon('sun', 23)}</span>
+      <span class="stat-icon">${icon('calendar', 23)}</span>
       <div><h2>Today’s spending</h2><div class="stat-number" data-money="today"></div></div>
       <span class="stat-detail" id="today-detail"></span>
     </section>`,
@@ -213,6 +213,27 @@ function renderOverview() {
     savings: `<section class="panel" id="widget-savings"></section>`,
   });
   updateOverview();
+}
+
+function dashboardStreaks(today) {
+  const records = personalExpenses(state.records);
+  const streak = streakStats(records, state.trackingStart, today);
+  const start = shiftDay(today, -21 - ((fromDay(today).getDay() + 6) % 7));
+  const spent = new Set(during(records, start, today).map(record => record.day));
+  const labels = { untracked: 'Outside tracking dates', spent: 'Spending recorded', pending: 'In progress', clear: 'No spending' };
+  const days = Array.from({ length: 28 }, (_, index) => {
+    const day = shiftDay(start, index);
+    const status = streakDayStatus(day, state.trackingStart, today, spent.has(day));
+    return `<span role="img" class="streak-preview-day ${status}" aria-label="${dayLabel(day)}, ${labels[status]}"
+      title="${dayLabel(day)} · ${labels[status]}" ${day === today ? 'aria-current="date"' : ''}></span>`;
+  });
+  return `${panelHeader('No-spend streaks', '<a class="text-link" data-link="streaks" href="#streaks">View streaks</a>')}
+    <div class="streak-preview-stats">${[['Current streak', streak.current], ['Longest streak', streak.longest]].map(([label, value]) =>
+      `<div><strong>${value} ${value === 1 ? 'day' : 'days'}</strong><span>${label}</span></div>`).join('')}</div>
+    <div class="streak-preview-calendar" role="group" aria-label="Last four calendar weeks">
+      ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => `<span class="streak-preview-weekday" aria-hidden="true">${day}</span>`).join('')}
+      ${days.join('')}
+    </div>`;
 }
 
 function updateOverview(animate = false, scope = "all") {
@@ -252,22 +273,19 @@ function updateOverview(animate = false, scope = "all") {
     if (animate && !reducedMotion.matches) $('#category-summary').animate([{ opacity: .65 }, { opacity: 1 }], { duration: 260 });
   }
   if (scope !== "all") return;
-  $('#recent').innerHTML = transactionRows([...state.records].sort(descending).slice(0, 4));
-  const streak = streakStats(personalExpenses(state.records), state.trackingStart, today);
-  $('#widget-streaks').innerHTML = panelHeader('No-spend streaks', '<a class="text-link" data-link="streaks" href="#streaks">View streaks</a>') +
-    `<div class="widget-streak-value"><strong>${streak.current}</strong> ${streak.current === 1 ? 'day' : 'days'} in a row</div>
-      <p class="feature-note">Longest ${streak.longest} · This month ${streak.thisMonth}</p>`;
+  $('#recent').innerHTML = transactionRows([...state.records].sort(descending).slice(0, 3));
+  $('#widget-streaks').innerHTML = dashboardStreaks(today);
   $('#widget-savings').innerHTML = panelHeader('Savings goals', '<a class="text-link" data-link="savings" href="#savings">View goals</a>') +
     (state.goals.length ? `<ul class="widget-goals">${state.goals.slice(0, 3).map(goal => {
       const progress = goalProgress(goal, today);
-      return `<li><div><strong>${escapeText(goal.name)}</strong><span>${amount(progress.saved)} of ${amount(goal.target)}</span></div>
-        <div class="budget-meter" role="meter" aria-label="${escapeText(goal.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.percentage}">
-          <span style="width:${progress.percentage}%"></span></div></li>`;
+      return `<li><div><div><strong>${escapeText(goal.name)}</strong><small>${monthLabel(goal.deadline)}</small></div><span>${amount(progress.saved)} / ${amount(goal.target)}</span></div>
+        <div class="widget-goal-progress"><div class="budget-meter" role="meter" aria-label="${escapeText(goal.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.percentage}">
+          <span style="width:${progress.percentage}%"></span></div><span>${progress.percentage}%</span></div></li>`;
     }).join('')}</ul>` : '<p class="empty-state">Create a savings goal to see its progress here.</p>');
   $('#recurring-summary').innerHTML = recurring.summary();
   const budget = $('#budget-summary');
   const oldWidth = budget.querySelector('.budget-meter span')?.style.width;
-  budget.innerHTML = budgetCard(today);
+  budget.innerHTML = budgetCard(today, false, true);
   const meter = budget.querySelector('.budget-meter span');
   if (animate && oldWidth && meter && !reducedMotion.matches) meter.animate([{ width: oldWidth }, { width: meter.style.width }], { duration: 340, easing: 'ease-out' });
   money('remaining', budgetStats(today).remaining);
@@ -408,7 +426,7 @@ function budgetStats(today) {
   return { records, spent, remaining: (state.budget ?? 0) - spent };
 }
 
-function budgetCard(today, full = false) {
+function budgetCard(today, full = false, compact = false) {
   const { spent, remaining } = budgetStats(today);
   const title = full ? 'Budget remaining' : 'Remaining budget';
   const controls = state.budget
@@ -418,14 +436,18 @@ function budgetCard(today, full = false) {
     ${button('Set budget', { symbol: 'plus', action: 'budget-edit', style: 'emphasis' })}`;
 
   const used = spent / state.budget;
-  return `${panelHeader(title, controls)}
-    <div class="budget-figure${remaining < 0 ? ' over' : ''}"><strong data-money="remaining"></strong>
-      <span>${remaining < 0 ? 'over budget' : `of ${amount(state.budget)}`}</span></div>
+  const figure = `<div class="budget-figure${remaining < 0 ? ' over' : ''}"><strong data-money="remaining"></strong>
+    <span>${remaining < 0 ? 'over budget' : `of ${amount(state.budget)}`}</span></div>`;
+  const heading = compact
+    ? `<div class="widget-budget-head"><span class="stat-icon">${icon('budget', 23)}</span><div><h2>${title}</h2>${figure}</div>${controls}</div>`
+    : panelHeader(title, controls) + figure;
+  return `${heading}
     <div class="budget-meter" role="meter" aria-label="Monthly budget used" aria-valuemin="0" aria-valuemax="100"
       aria-valuenow="${Math.min(100, Math.round(used * 100))}" aria-valuetext="${Math.round(used * 100)}% used">
       <span class="${used > 1 ? 'over' : ''}" style="width:${Math.min(100, used * 100)}%"></span>
     </div>
     <div class="budget-meta"><span>${monthLabel(today)}</span><span>${amount(spent)} spent</span></div>`;
+
 }
 
 function renderBudget() {
@@ -652,7 +674,7 @@ function syncRecurring() {
 }
 
 const dashboard = createDashboard({
-  view, getLayout: () => state.dashboard, saveLayout: layout => commit({ dashboard: layout }),
+  view, getLayout: () => state.dashboard, saveLayout: layout => commit({ dashboard: { widgets: layout } }),
   button, modalHead, notify, reducedMotion,
 });
 

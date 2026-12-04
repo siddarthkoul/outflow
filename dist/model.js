@@ -139,7 +139,7 @@ export function readState(today) {
         Number.isSafeInteger(record.cents) && record.cents > 0);
       return {
         records,
-        dashboard: Array.isArray(saved.dashboard) ? saved.dashboard : null,
+        dashboard: Array.isArray(saved.dashboard) || Array.isArray(saved.dashboard?.widgets) ? saved.dashboard : null,
         budget: Number.isSafeInteger(saved.budget) && saved.budget > 0 ? saved.budget : null,
         sampleBudget: saved.sampleBudget === true,
         sound: saved.sound !== false,

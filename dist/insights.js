@@ -1,4 +1,4 @@
-import { during, fromDay, shiftDay, sum, toDay } from './model.js?v=8';
+import { during, fromDay, shiftDay, sum, toDay } from './model.js?v=9';
 
 const calendarOrdinal = day => {
   const [year, month, date] = day.split('-').map(Number);
@@ -13,6 +13,12 @@ export function shiftMonth(day, offset) {
   const date = fromDay(monthStart(day));
   date.setMonth(date.getMonth() + offset);
   return toDay(date);
+}
+
+export function streakDayStatus(day, trackingStart, today, spent) {
+  if (day < trackingStart || day > today) return 'untracked';
+  if (spent) return 'spent';
+  return day === today ? 'pending' : 'clear';
 }
 
 export function streakStats(records, trackingStart, today) {
