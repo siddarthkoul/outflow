@@ -1,11 +1,13 @@
-import { icon } from './icons.js?v=6';
+import { icon } from './icons.js?v=7';
 import {
   amount, categories, categoryFor, categoryTotals, chartBuckets, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
-} from './model.js?v=6';
-import { playSound } from './sound.js';
-import { createFeatures, featurePages } from './features.js?v=6';
+} from './model.js?v=7';
+import { playSound } from './sound.js?v=7';
+import { createFeatures, featurePages } from './features.js?v=7';
+
+import { createRecurring, collectDue } from './recurring.js?v=7';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -17,6 +19,7 @@ const mainPages = {
   overview: { nav: 'Overview', title: 'Spending overview', icon: 'overview' },
   transactions: { nav: 'Transactions', title: 'Transactions', icon: 'receipt' },
   budget: { nav: 'Budget', title: 'Monthly budget', icon: 'budget' },
+  recurring: { nav: 'Recurring', title: 'Recurring expenses', icon: 'repeat' },
 };
 const pages = { ...mainPages, ...featurePages };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -33,7 +36,7 @@ const currentPage = () => {
   return Object.hasOwn(pages, page) ? page : 'overview';
 };
 const hasSamples = () => state.sampleBudget || state.records.some(record => record.sample);
-const audio = kind => { if (state.sound) playSound(kind); };
+const audio = kind => { if (state.sound) playSound(kind, state.volume / 100); };
 
 function escapeText(value) {
   return String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -112,13 +115,13 @@ function dateRange(start, end) {
   return `${dayLabel(start)} – ${dayLabel(end)}`;
 }
 
-function range(today = toDay()) {
-  return { today, start: shiftDay(today, 1 - state.days), priorStart: shiftDay(today, 1 - 2 * state.days) };
+function range(today = toDay(), days = state.days) {
+  return { today, start: shiftDay(today, 1 - days), priorStart: shiftDay(today, 1 - 2 * days) };
 }
 
 function renderShell(page) {
   const navLinks = items => Object.entries(items).map(([id, item]) =>
-    `<a class="nav-link${id === page ? ' selected' : ''}" href="#${id}" aria-label="${item.nav}" ${id === page ? 'aria-current="page"' : ''}>
+    `<a class="nav-link nav-${id}${id === page ? ' selected' : ''}" href="#${id}" aria-label="${item.nav}" ${id === page ? 'aria-current="page"' : ''}>
       ${icon(item.icon, 20)}<span>${item.shortNav ?? item.nav}</span>
     </a>`).join('');
   $('#navigation').innerHTML = navLinks(mainPages) + button('Add', {
@@ -129,9 +132,7 @@ function renderShell(page) {
     action: 'tools', symbol: 'spark', attributes: 'aria-haspopup="dialog" aria-controls="tools-dialog"',
   });
   $('#mobile-tools').innerHTML = toolsButton;
-  $('#rail-settings').innerHTML = button('Sound ' + (state.sound ? 'on' : 'off'), {
-    action: 'toggle-sound', symbol: state.sound ? 'sound' : 'mute', style: 'quiet', attributes: `aria-pressed="${state.sound}"`,
-  });
+  $('#rail-settings').innerHTML = button('Settings', { action: 'settings', symbol: 'settings', style: 'quiet' });
   $('#page-title').textContent = pages[page].title;
   document.title = `${pages[page].title} · OUTFLOW`;
   $('#page-actions').innerHTML = '<div class="desktop-tools">' + toolsButton + '</div>' + button('', {
@@ -143,7 +144,7 @@ function renderShell(page) {
 }
 
 function renderMeta(page) {
-  const { today, start } = range();
+  const { today, start } = range(toDay(), state.totalDays);
   const label = page === 'overview' ? dateRange(start, today) : page === 'budget' ? monthLabel(today) : '';
   $('#page-meta').innerHTML = (label ? `<span class="period">${icon('calendar', 17)}<span>${label}</span></span>` : '') +
     (hasSamples() && Object.hasOwn(mainPages, page) ? `<button type="button" class="sample-tag" data-action="settings">${label ? '' : icon('receipt', 15)} Sample data</button>` : '');
@@ -153,21 +154,23 @@ function panelHeader(title, controls = '') {
   return `<header class="panel-head"><h2>${title}</h2>${controls}</header>`;
 }
 
+function rangeControl(kind, label) {
+  return `<div class="ranges" data-filter="${kind}" role="group" aria-label="${label}">
+    ${[7, 30, 90].map(days => `<button type="button" data-action="range" data-kind="${kind}" data-days="${days}" aria-label="Last ${days} days">${days}D</button>`).join('')}
+  </div>`;
+}
+
 function renderOverview() {
   view.innerHTML = `
     <div class="overview">
       <div class="split summary-grid">
         <section class="panel total-card" aria-labelledby="total-heading">
           <div class="total-copy">
-            <h2 id="total-heading">Total spending</h2>
+            <div class="panel-head"><h2 id="total-heading">Total spending</h2>${rangeControl("totalDays", "Total spending range")}</div>
             <div class="total-number" data-money="total"></div>
             <div class="hero-footer" id="spend-comparison"></div>
           </div>
-          <div class="token-art" aria-hidden="true">
-            <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div>
-            <span class="spark spark-top">✦</span><span class="spark spark-bottom">✧</span>
-            <div class="coin coin-back"></div><div class="coin coin-front"><span>₹</span></div>
-          </div>
+          <div class="total-art" aria-hidden="true"><i></i><i></i><i></i></div>
         </section>
         <div class="quick-stats">
           <section class="panel stat average">
@@ -184,8 +187,7 @@ function renderOverview() {
       </div>
       <div class="split insights-grid">
         <section class="panel trend-panel">
-          ${panelHeader('Spending trends', `<div class="ranges" role="group" aria-label="Date range">${[7, 30, 90].map(days =>
-            `<button type="button" data-action="range" data-days="${days}" aria-label="Last ${days} days">${days}D</button>`).join('')}</div>`)}
+          ${panelHeader('Spending trends', rangeControl('days', 'Spending trends range'))}
           <div class="trend-subhead" id="trend-subhead"></div>
           <div class="chart" id="chart">
             <div class="chart-axis" id="chart-axis" aria-hidden="true"></div>
@@ -206,70 +208,93 @@ function renderOverview() {
           ${panelHeader('Recent transactions', '<a class="text-link" data-link="all-transactions" href="#transactions">View all</a>')}
           <div id="recent"></div>
         </section>
-        <section class="panel budget-panel" id="budget-summary"></section>
+        <section class="panel recurring-panel" id="recurring-summary"></section>
       </div>
+      <section class="panel budget-panel" id="budget-summary"></section>
     </div>`;
   updateOverview();
 }
 
-function updateOverview(animate = false) {
-  const { today, start, priorStart } = range();
-  const records = during(state.records, start, today);
-  const todayRecords = during(records, today, today);
-  const total = sum(records);
-  const prior = sum(during(state.records, priorStart, shiftDay(start, -1)));
-  money('total', total, { animate, decimals: true });
-  money('average', Math.round(total / state.days), { animate });
-  money('today', sum(todayRecords), { animate });
-  $('#average-detail').textContent = `Last ${state.days} days`;
-  $('#today-detail').textContent = `${todayRecords.length} ${todayRecords.length === 1 ? 'expense' : 'expenses'}`;
+function updateOverview(animate = false, scope = "all") {
+  const today = toDay();
+  if (scope !== "days") {
+    const { start, priorStart } = range(today, state.totalDays);
+    const records = during(state.records, start, today);
+    const todayRecords = during(records, today, today);
+    const total = sum(records);
+    const prior = sum(during(state.records, priorStart, shiftDay(start, -1)));
+    money('total', total, { animate, decimals: true });
+    money('average', Math.round(total / state.totalDays), { animate });
+    money('today', sum(todayRecords), { animate });
+    $('#average-detail').textContent = `Last ${state.totalDays} days`;
+    $('#today-detail').textContent = `${todayRecords.length} ${todayRecords.length === 1 ? 'expense' : 'expenses'}`;
 
-  const difference = prior ? Math.round(100 * (total - prior) / prior) : 0;
-  $('#spend-comparison').innerHTML = prior
-    ? `<span class="change-chip">${difference ? `<span class="change-direction ${difference > 0 ? 'up' : ''}">${icon('down', 16)}</span>` : ''}${difference ? Math.abs(difference) + '%' : 'No change'}</span>
-      <span>vs. previous ${state.days} days</span>`
-    : `<span>Last ${state.days} days</span>`;
+    const difference = prior ? Math.round(100 * (total - prior) / prior) : 0;
+    $('#spend-comparison').innerHTML = prior || !total
+      ? `<span class="change-chip">${difference ? `<span class="change-direction ${difference > 0 ? 'up' : ''}">${icon('down', 15)}</span>${difference > 0 ? '+' : '−'}${Math.abs(difference)}%` : 'No change'}</span>
+        <span>vs. previous ${state.totalDays} days</span>`
+      : `<span class="change-chip">No prior spending</span><span>Previous ${state.totalDays} days</span>`;
 
-  for (const control of document.querySelectorAll('[data-action="range"]')) {
-    control.setAttribute('aria-pressed', String(Number(control.dataset.days) === state.days));
+    renderMeta('overview');
   }
-  renderChart(records, today, animate);
-  renderCategorySummary(records, total);
+
+  for (const control of view.querySelectorAll('[data-filter]')) {
+    const days = state[control.dataset.filter];
+    control.style.setProperty('--active-index', [7, 30, 90].indexOf(days));
+    for (const option of control.children) option.setAttribute('aria-pressed', String(Number(option.dataset.days) === days));
+  }
+  if (scope !== "totalDays") {
+    const trend = during(state.records, range(today).start, today);
+    renderChart(trend, today);
+    renderCategorySummary(trend, sum(trend));
+    if (animate && !reducedMotion.matches) $('#category-summary').animate([{ opacity: .65 }, { opacity: 1 }], { duration: 260 });
+  }
+  if (scope !== "all") return;
   $('#recent').innerHTML = transactionRows([...state.records].sort(descending).slice(0, 4));
-  $('#budget-summary').innerHTML = budgetCard(today);
+  $('#recurring-summary').innerHTML = recurring.summary();
+  const budget = $('#budget-summary');
+  const oldWidth = budget.querySelector('.budget-meter span')?.style.width;
+  budget.innerHTML = budgetCard(today);
+  const meter = budget.querySelector('.budget-meter span');
+  if (animate && oldWidth && meter && !reducedMotion.matches) meter.animate([{ width: oldWidth }, { width: meter.style.width }], { duration: 340, easing: 'ease-out' });
   money('remaining', budgetStats(today).remaining);
-  renderMeta('overview');
 }
 
-function renderChart(records, today, animate) {
+function renderChart(records, today) {
   const buckets = chartBuckets(records, today, state.days);
   const ceiling = chartCeiling(Math.max(...buckets.map(bucket => bucket.cents)));
-  const selected = buckets.length - 1;
   const bars = $('#chart-bars');
-  const previousHeights = [...bars.children].map(bar => bar.style.getPropertyValue('--height'));
   const axisNumber = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 2 });
   $('#chart-axis').innerHTML = [1, 0.75, 0.5, 0.25, 0].map(ratio =>
     `<span>₹${axisNumber.format(ceiling * ratio / 100)}</span>`).join('');
   $('#trend-subhead').textContent = state.days === 7 ? 'Daily expenses' : state.days === 30 ? 'Expenses in 3-day groups' : 'Expenses in 7–8-day groups';
-  bars.style.setProperty('--count', buckets.length);
-  bars.innerHTML = buckets.map((bucket, index) => {
+  if (!bars.children.length) {
+    bars.innerHTML = Array.from({ length: 12 }, (_, index) => `<button type="button" class="chart-bar" data-bucket="${index}">
+      <span class="bar-fill"></span><span class="bar-label"></span></button>`).join('');
+  }
+  Array.from(bars.children).forEach((bar, index) => {
+    const bucket = buckets[index];
+    bar.disabled = !bucket;
+    bar.classList.toggle('collapsed', !bucket);
+    if (!bucket) {
+      bar.style.setProperty('--height', '0%');
+      return;
+    }
+    const latest = index === buckets.length - 1;
     const label = dateRange(bucket.start, bucket.end);
-    const short = state.days === 7
-      ? fromDay(bucket.start).toLocaleDateString('en', { weekday: 'short' })
-      : index === selected ? dayLabel(bucket.end) : dayLabel(bucket.start);
-    const showMobile = index === 0 || index === selected || index % 3 === 0;
-    const height = 100 * bucket.cents / ceiling;
-    return `<button type="button" class="chart-bar${index === selected ? ' latest' : ''}${height === 0 ? ' empty-bar' : ''}"
-      data-bucket="${index}" data-label="${label}" data-amount="${amount(bucket.cents)}"
-      aria-label="${label}, ${amount(bucket.cents)}" aria-pressed="${index === selected}"
-      style="--height:${animate ? previousHeights[index] ?? '0%' : height + '%'}" data-height="${height}%">
-      <span class="bar-fill"></span><span class="bar-label${showMobile ? ' mobile-tick' : ''}">${short}</span>
-    </button>`;
-  }).join('');
+    const short = state.days === 7 ? fromDay(bucket.start).toLocaleDateString('en', { weekday: 'short' })
+      : latest ? dayLabel(bucket.end) : dayLabel(bucket.start);
+    bar.classList.toggle('latest', latest);
+    bar.dataset.label = label;
+    bar.dataset.amount = amount(bucket.cents);
+    bar.setAttribute('aria-label', `${label}, ${bar.dataset.amount}`);
+    bar.setAttribute('aria-pressed', String(latest));
+    bar.style.setProperty('--height', 100 * bucket.cents / ceiling + '%');
+    const tick = bar.lastElementChild;
+    tick.textContent = short;
+    tick.classList.toggle('mobile-tick', index === 0 || latest || index % 3 === 0);
+  });
   $('#chart-tooltip').classList.remove('visible');
-  if (animate) requestAnimationFrame(() => requestAnimationFrame(() => {
-    for (const bar of bars.children) bar.style.setProperty('--height', bar.dataset.height);
-  }));
 }
 
 function showBucket(bar) {
@@ -292,16 +317,26 @@ function renderCategorySummary(records, total) {
     return;
   }
   const labels = totals.map(category => `${category.label} ${Math.round(category.cents / total * 100)}%`).join(', ');
-  const segments = totals.map(category => `<span data-category="${category.id}" style="--share:${category.cents}" title="${category.label}"></span>`).join('');
-  const rows = totals.slice(0, 4).map(category => `
+  const shades = ['#393939', '#666', '#919191', '#adadad', '#bebebe', '#d0d0d0', '#dedede'];
+  let end = 0;
+  const segments = totals.map((category, index) => {
+    const start = end;
+    end += category.cents * 100 / total;
+    return `${shades[index]} ${start}% ${Math.min(100, end)}%`;
+  });
+  const rows = totals.slice(0, 5).map((category, index) => `
     <button type="button" class="category-row" data-action="show-category" data-category="${category.id}">
-      ${tile(category)}<span class="category-label">${category.label}</span>
+      <span class="category-dot" style="--dot:${shades[index]}"></span><span class="category-label">${category.label}</span>
       <span class="category-percent">${Math.round(category.cents / total * 100)}%</span>
       <strong>${amount(category.cents)}</strong>
     </button>`).join('');
-  host.innerHTML = `<div class="category-strip" role="img" aria-label="${labels}">${segments}</div>
-    <div class="category-list">${rows}</div>
-    ${totals.length > 4 ? '<button type="button" class="text-link category-more" data-action="show-all-categories">View all categories</button>' : ''}`;
+  host.innerHTML = `<div class="category-breakdown">
+    <div class="category-ring" role="img" aria-label="${labels}" style="--segments:${segments.join(',')}">
+      <div><strong>${amount(total)}</strong><span>${state.days} days</span></div>
+    </div>
+    <div class="category-list">${rows}<button type="button" class="text-link category-more" data-action="show-all-categories">View all categories</button></div>
+  </div>`;
+
 }
 
 function transactionRows(records, emptyMessage = 'No expenses yet.') {
@@ -399,9 +434,10 @@ function renderPage(transition = false) {
   if (page === 'overview') renderOverview();
   if (page === 'transactions') renderTransactions();
   if (page === 'budget') renderBudget();
+  if (page === 'recurring') recurring.render();
   features.renderers[page]?.();
   if (transition && changed) {
-    if (!reducedMotion.matches) view.animate([{ opacity: 0.6, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: 'ease-out' });
+    if (!reducedMotion.matches) view.animate([{ opacity: 0.6, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 270, easing: 'cubic-bezier(.2,.75,.25,1)' });
     window.scrollTo(0, 0);
     focusView();
   }
@@ -417,6 +453,7 @@ function refreshPage() {
   if (currentPage() === 'overview') updateOverview(true);
   else if (currentPage() === 'transactions') updateLedger();
   else if (currentPage() === 'budget') renderBudget();
+  else if (currentPage() === 'recurring') recurring.render();
   else features.renderers[currentPage()]?.();
   renderMeta(currentPage());
 }
@@ -563,9 +600,11 @@ function saveBudget(event) {
 
 function renderSettings() {
   settingsDialog.innerHTML = `${modalHead('settings-title', 'Settings')}
-    <div class="settings-row"><div><strong>Mechanical sounds</strong><p>Clacks for buttons, keys, and saving.</p></div>
+    <div class="settings-row"><div><strong>Mechanical sounds</strong><p>Soft keyboard sounds for buttons and the keypad.</p></div>
       ${button(state.sound ? 'On' : 'Off', { action: 'toggle-sound', symbol: state.sound ? 'sound' : 'mute', attributes: `aria-label="Mechanical sounds" aria-pressed="${state.sound}"` })}
     </div>
+    <div class="volume-setting"><label for="sound-volume">Sound volume</label><output id="volume-value">${state.volume}%</output>
+      <input id="sound-volume" type="range" min="0" max="100" value="${state.volume}"></div>
     ${hasSamples() ? `<div class="settings-row"><div><strong>Sample data</strong><p>Remove the example expenses and example budget.</p></div>
       ${button('Remove samples', { action: 'clear-samples' })}</div><div id="sample-confirm"></div>` : ''}
     <p class="storage-note">Your expenses and preferences are saved in this browser.</p>`;
@@ -580,10 +619,27 @@ function showTransactions(category = '') {
 
 const features = createFeatures({
   view, getState: () => state, commit, button, panelHeader, modalHead, escapeText, transactionRows, audio, notify,
+  toolPages: { recurring: mainPages.recurring, ...featurePages },
 });
+
+const recurring = createRecurring({
+  view, getState: () => state, commit, button, panelHeader, modalHead, escapeText, tile, audio, notify,
+  refresh: () => { refreshPage(); syncRecurring(); },
+});
+
+function syncRecurring() {
+  const run = () => {
+    state = readState(toDay());
+    const changes = collectDue(state, toDay());
+    if (changes && commit(changes) && !document.querySelector('dialog[open]')) refreshPage();
+  };
+  if (navigator.locks) void navigator.locks.request('outflow-recurring', run);
+  else run();
+}
 
 const actions = {
   ...features.actions,
+  ...recurring.actions,
   add: () => openExpense(),
   edit: control => {
     const record = state.records.find(item => item.id === control.dataset.id);
@@ -600,7 +656,8 @@ const actions = {
   },
   range: control => {
     const days = Number(control.dataset.days);
-    if (days !== state.days && commit({ days })) updateOverview(true);
+    const key = control.dataset.kind;
+    if (days !== state[key] && commit({ [key]: days })) updateOverview(true, key);
   },
   'show-category': control => showTransactions(control.dataset.category),
   'show-all-categories': () => showTransactions(),
@@ -609,13 +666,8 @@ const actions = {
   'toggle-sound': control => {
     if (!commit({ sound: !state.sound })) return;
     audio();
-    const insideDialog = settingsDialog.open;
-    $('#rail-settings').innerHTML = button('Sound ' + (state.sound ? 'on' : 'off'), {
-      action: 'toggle-sound', symbol: state.sound ? 'sound' : 'mute', style: 'quiet', attributes: `aria-pressed="${state.sound}"`,
-    });
-    if (insideDialog) renderSettings();
-    const scope = insideDialog ? settingsDialog : $('#rail-settings');
-    if (!control.isConnected) scope.querySelector('[data-action="toggle-sound"]').focus();
+    renderSettings();
+    settingsDialog.querySelector('[data-action="toggle-sound"]').focus();
   },
   delete: () => {
     $('#delete-confirm').innerHTML = `<div class="confirmation"><p>Delete this expense?</p>
@@ -676,6 +728,7 @@ document.addEventListener('submit', event => {
 
 document.addEventListener('input', event => {
   const target = event.target;
+  if (target.id === 'sound-volume') $('#volume-value').value = target.value + '%';
   if (target.id === 'transaction-search') {
     activity.query = target.value;
     updateLedger();
@@ -693,6 +746,9 @@ document.addEventListener('input', event => {
 });
 
 document.addEventListener('change', event => {
+  if (event.target.id === 'sound-volume') {
+    if (commit({ volume: Number(event.target.value) })) audio('key');
+  }
   if (event.target.id === 'transaction-category') {
     audio();
     activity.category = event.target.value;
@@ -709,7 +765,7 @@ document.addEventListener('keydown', event => {
     if (expenseDialog.querySelector('#delete-confirm').childElementCount) return;
     if (target.id !== 'expense-amount') keypad(event.key);
     const key = [...expenseDialog.querySelectorAll('[data-key]')].find(control => control.dataset.key === event.key);
-    if (key && !reducedMotion.matches) key.animate([{ transform: 'translate(1px, 3px)', boxShadow: '1px 0 var(--ink)' }, {}], { duration: 130 });
+    if (key && !reducedMotion.matches) key.animate([{ transform: 'translateY(1px)', opacity: .76 }, {}], { duration: 150 });
   } else if (!document.querySelector('dialog[open]') && !isField && event.key.toLowerCase() === 'n') {
     event.preventDefault();
     audio();
@@ -750,15 +806,19 @@ function scheduleDateRefresh() {
   const nextDay = fromDay(shiftDay(toDay(), 1));
   setTimeout(() => {
     refreshDate();
+    syncRecurring();
     scheduleDateRefresh();
   }, nextDay.getTime() - Date.now() + 50);
 }
 
-document.addEventListener('visibilitychange', refreshDate);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { refreshDate(); syncRecurring(); }
+});
 document.addEventListener('close', refreshDate, true);
 
 if (!localStorageAvailable()) notify('Browser storage is unavailable.', 'close');
 renderPage();
+syncRecurring();
 scheduleDateRefresh();
 
 function localStorageAvailable() {

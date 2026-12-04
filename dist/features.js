@@ -1,6 +1,6 @@
-import { icon } from './icons.js?v=6';
-import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=6';
-import { goalProgress, monthStart, personalExpenses, shiftMonth, streakStats } from './insights.js?v=6';
+import { icon } from './icons.js?v=7';
+import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=7';
+import { goalProgress, monthStart, personalExpenses, shiftMonth, streakStats } from './insights.js?v=7';
 
 export const featurePages = {
   streaks: { nav: 'No-spend streaks', shortNav: 'Streaks', title: 'No-spend streaks', icon: 'streak' },
@@ -11,7 +11,7 @@ const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const milestones = [3, 7, 14, 30, 60, 100, 365];
 const fullDate = day => new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }).format(fromDay(day));
 
-export function createFeatures({ view, getState, commit, button, panelHeader, modalHead, escapeText, transactionRows, audio, notify }) {
+export function createFeatures({ view, getState, commit, button, panelHeader, modalHead, escapeText, transactionRows, audio, notify, toolPages }) {
   const $ = selector => document.querySelector(selector);
   const toolsDialog = $('#tools-dialog');
   const goalDialog = $('#goal-dialog');
@@ -20,7 +20,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
 
   function showTools() {
     toolsDialog.innerHTML = `${modalHead('tools-title', 'Tools')}
-      <nav class="tools-menu" aria-label="Outflow tools">${Object.entries(featurePages).map(([id, page]) =>
+      <nav class="tools-menu" aria-label="Outflow tools">${Object.entries(toolPages).map(([id, page]) =>
         `<a class="tool-link" data-tool-link data-link="tool" href="#${id}">${icon(page.icon, 21)}<strong>${page.nav}</strong></a>`).join('')}
       </nav>`;
     toolsDialog.showModal();

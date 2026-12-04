@@ -142,6 +142,9 @@ export function readState(today) {
         budget: Number.isSafeInteger(saved.budget) && saved.budget > 0 ? saved.budget : null,
         sampleBudget: saved.sampleBudget === true,
         sound: saved.sound !== false,
+        volume: Number.isFinite(saved.volume) ? Math.max(0, Math.min(100, saved.volume)) : 28,
+        totalDays: [7, 30, 90].includes(saved.totalDays) ? saved.totalDays : 7,
+        recurring: Array.isArray(saved.recurring) ? saved.recurring : [],
         days: [7, 30, 90].includes(saved.days) ? saved.days : 30,
         lastCategory: categoriesById.has(saved.lastCategory) ? saved.lastCategory : null,
         trackingStart: trackingStartFor(records, isDay(saved.trackingStart) && saved.trackingStart <= today ? saved.trackingStart : today),
@@ -151,7 +154,7 @@ export function readState(today) {
     }
   } catch { /* A blocked or malformed browser store can be replaced on the next successful save. */ }
   return {
-    records: demoRecords(today), budget: 3500000, sampleBudget: true, sound: true, days: 30, lastCategory: null,
+    records: demoRecords(today), budget: 3500000, sampleBudget: true, sound: true, volume: 28, days: 30, totalDays: 7, recurring: [], lastCategory: null,
     trackingStart: today, celebratedStreak: 0, goals: [],
   };
 }

@@ -7,9 +7,9 @@ const patterns = {
   save: [{ offset: 0, decay: 0.052, frequency: 255, gain: 0.75 }, { offset: 0.011, decay: 0.045, frequency: 730, gain: 0.35 }, { offset: 0.046, decay: 0.040, frequency: 340, gain: 0.32 }],
 };
 
-export function playSound(kind = 'press') {
+export function playSound(kind = 'press', volume = 0.28) {
   const Audio = window.AudioContext ?? window.webkitAudioContext;
-  if (!Audio) return;
+  if (!Audio || volume <= 0) return;
   try {
     context ??= new Audio();
     if (context.state === 'suspended') void context.resume().catch(() => {});
@@ -28,7 +28,7 @@ export function playSound(kind = 'press') {
       filter.frequency.value = frequency * (0.94 + Math.random() * 0.12);
       filter.Q.value = 0.8;
       envelope.gain.setValueAtTime(0.001, time);
-      envelope.gain.linearRampToValueAtTime(gain, time + 0.0012);
+      envelope.gain.linearRampToValueAtTime(gain * volume * 0.22, time + 0.0012);
       envelope.gain.exponentialRampToValueAtTime(0.001, time + decay);
       source.connect(filter).connect(envelope).connect(context.destination);
       source.start(time);
