@@ -1,15 +1,16 @@
-import { icon } from './icons.js?v=9';
+import { icon } from './icons.js?v=10';
 import {
   amount, categories, categoryFor, categoryTotals, chartBuckets, chartCeiling,
-  dayLabel, descending, during, fromDay, isDay, monthLabel, parseAmount, readState,
+  dayLabel, descending, during, fromDay, isDay, isExpense, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
-} from './model.js?v=9';
-import { playSound } from './sound.js?v=9';
-import { createFeatures, featurePages } from './features.js?v=9';
+} from './model.js?v=10';
+import { playSound } from './sound.js?v=10';
+import { createFeatures, featurePages } from './features.js?v=10';
 
-import { createRecurring, collectDue } from './recurring.js?v=9';
-import { createDashboard } from './widgets.js?v=9';
-import { goalProgress, personalExpenses, streakDayStatus, streakStats } from './insights.js?v=9';
+import { createRecurring, collectDue } from './recurring.js?v=10';
+import { createStatementImport } from './statement-import.js';
+import { createDashboard } from './widgets.js?v=10';
+import { goalProgress, personalExpenses, streakDayStatus, streakStats } from './insights.js?v=10';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -238,17 +239,18 @@ function dashboardStreaks(today) {
 
 function updateOverview(animate = false, scope = "all") {
   const today = toDay();
+  const spending = state.records.filter(isExpense);
   if (scope !== "days") {
     const { start, priorStart } = range(today, state.totalDays);
-    const records = during(state.records, start, today);
+    const records = during(spending, start, today);
     const todayRecords = during(records, today, today);
     const total = sum(records);
-    const prior = sum(during(state.records, priorStart, shiftDay(start, -1)));
+    const prior = sum(during(spending, priorStart, shiftDay(start, -1)));
     money('total', total, { animate, decimals: true });
     money('average', Math.round(total / state.totalDays), { animate });
     money('today', sum(todayRecords), { animate });
     $('#average-detail').textContent = `Last ${state.totalDays} days`;
-    $('#widget-transaction-count').textContent = records.length.toLocaleString('en-IN');
+    $('#widget-transaction-count').textContent = during(state.records, start, today).length.toLocaleString('en-IN');
     $('#widget-count-detail').textContent = `Last ${state.totalDays} days`;
     $('#today-detail').textContent = `${todayRecords.length} ${todayRecords.length === 1 ? 'expense' : 'expenses'}`;
 
@@ -267,7 +269,7 @@ function updateOverview(animate = false, scope = "all") {
     for (const option of control.children) option.setAttribute('aria-pressed', String(Number(option.dataset.days) === days));
   }
   if (scope !== "totalDays") {
-    const trend = during(state.records, range(today).start, today);
+    const trend = during(spending, range(today).start, today);
     renderChart(trend, today);
     renderCategorySummary(trend, sum(trend));
     if (animate && !reducedMotion.matches) $('#category-summary').animate([{ opacity: .65 }, { opacity: 1 }], { duration: 260 });
@@ -377,11 +379,12 @@ function transactionRows(records, emptyMessage = 'No expenses yet.') {
   return `<ul class="transaction-list">${records.map(record => {
     const category = categoryFor(record.category);
     const note = escapeText(String(record.note || record.merchant || '').trim() || category.label);
+    const deposit = record.direction === 'deposit';
     const label = record.day === today ? 'Today' : record.day === shiftDay(today, -1) ? 'Yesterday' : dayLabel(record.day);
     return `<li><button class="transaction" type="button" data-action="edit" data-id="${escapeText(record.id)}">
       ${tile(category)}<span class="transaction-info"><strong>${note}</strong>
-      <span>${category.label} <span aria-hidden="true">·</span> ${label}</span></span>
-      <strong class="transaction-amount">${amount(-record.cents)}</strong>
+      <span>${deposit ? 'Deposit' : category.label} <span aria-hidden="true">·</span> ${label}</span></span>
+      <strong class="transaction-amount">${deposit ? '+' + amount(record.cents) : amount(-record.cents)}</strong>
     </button></li>`;
   }).join('')}</ul>`;
 }
@@ -398,6 +401,7 @@ function renderTransactions() {
             `<option value="${category.id}" ${activity.category === category.id ? 'selected' : ''}>${category.label}</option>`).join('')}
         </select>${icon('down', 17)}
       </div>
+      ${button('Upload Bank Statement', { action: 'statement-open', symbol: 'upload', attributes: 'aria-haspopup="dialog"' })}
       ${activity.period ? button(activity.period === 'month' ? monthLabel(toDay()) : `Last ${state.days} days`, { action: 'clear-period', style: 'quiet', symbol: 'close' }) : ''}
     </div>
     <div class="ledger-status" id="ledger-status" aria-live="polite"></div>
@@ -412,16 +416,19 @@ function updateLedger() {
   if (activity.period === 'range') records = during(records, start, today);
   if (activity.period === 'month') records = budgetStats(today).records;
   if (activity.category) records = records.filter(record => categoryFor(record.category).id === activity.category);
+  if (activity.period) records = records.filter(isExpense);
   const query = activity.query.trim().toLocaleLowerCase();
-  if (query) records = records.filter(record => `${record.note ?? ''} ${record.merchant ?? ''} ${categoryFor(record.category).label}`.toLocaleLowerCase().includes(query));
-  $('#ledger-status').textContent = `${records.length} ${records.length === 1 ? 'expense' : 'expenses'} · ${amount(sum(records))}`;
+  if (query) records = records.filter(record => `${record.note ?? ''} ${record.merchant ?? ''} ${record.reference ?? ''} ${categoryFor(record.category).label}`.toLocaleLowerCase().includes(query));
+  const spending = records.filter(isExpense);
+  const deposited = sum(records.filter(record => record.direction === 'deposit'));
+  $('#ledger-status').textContent = `${records.length} ${records.length === 1 ? 'transaction' : 'transactions'} · ${amount(sum(spending))} spent${deposited ? ` · ${amount(deposited)} deposited` : ''}`;
   $('#ledger-results').innerHTML = transactionRows([...records].sort(descending),
     state.records.length ? 'No expenses match these filters.' : 'Add an expense to start your transaction history.');
 }
 
 function budgetStats(today) {
   const start = `${today.slice(0, 7)}-01`;
-  const records = during(state.records, start, today);
+  const records = during(state.records.filter(isExpense), start, today);
   const spent = sum(records);
   return { records, spent, remaining: (state.budget ?? 0) - spent };
 }
@@ -506,7 +513,7 @@ function openExpense(record) {
   if (expenseDialog.open) return;
   const category = record ? categoryFor(record.category).id : state.lastCategory;
   draft = { record, raw: record ? String(record.cents / 100) : '', category };
-  expenseDialog.innerHTML = `${modalHead('expense-title', record ? 'Edit expense' : 'Add expense')}
+  expenseDialog.innerHTML = `${modalHead('expense-title', record?.direction === 'deposit' ? 'Edit deposit' : record ? 'Edit expense' : 'Add expense')}
     <form id="expense-form" novalidate>
       <div class="expense-columns">
         <div class="keypad-side">
@@ -597,12 +604,16 @@ function saveExpense(event) {
     ...edit, id: edit?.id ?? crypto.randomUUID(), cents, category: draft.category, day, note, merchant,
     createdAt: edit?.createdAt ?? Date.now(),
   };
+  if (record.statementKey) {
+    record.withdrawal = isExpense(record) ? cents : 0;
+    record.deposit = isExpense(record) ? 0 : cents;
+  }
   const records = edit ? state.records.map(item => item.id === edit.id ? record : item) : [...state.records, record];
   if (!commit({ records, lastCategory: draft.category })) return;
   audio('save');
   expenseDialog.close();
   refreshPage();
-  notify(edit ? 'Expense updated' : 'Expense saved');
+  notify(edit?.direction === 'deposit' ? 'Deposit updated' : edit ? 'Expense updated' : 'Expense saved');
 }
 
 function openBudget() {
@@ -678,10 +689,27 @@ const dashboard = createDashboard({
   button, modalHead, notify, reducedMotion,
 });
 
+const statementImport = createStatementImport({
+  button, modalHead, escapeText, getRecords: () => state.records, audio, notify,
+  importRecords: incoming => {
+    const save = () => {
+      state = readState(toDay());
+      const keys = new Set(state.records.map(record => record.statementKey).filter(Boolean));
+      const fresh = incoming.filter(record => !keys.has(record.statementKey));
+      if (!fresh.length) return 0;
+      if (!commit({ records: [...state.records, ...fresh] })) return null;
+      refreshPage();
+      return fresh.length;
+    };
+    return navigator.locks ? navigator.locks.request('outflow-recurring', save) : save();
+  },
+});
+
 const actions = {
   ...dashboard.actions,
   ...features.actions,
   ...recurring.actions,
+  'statement-open': statementImport.open,
   add: () => openExpense(),
   edit: control => {
     const record = state.records.find(item => item.id === control.dataset.id);

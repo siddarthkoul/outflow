@@ -1,4 +1,4 @@
-import { during, fromDay, shiftDay, sum, toDay } from './model.js?v=9';
+import { during, fromDay, isExpense, shiftDay, sum, toDay } from './model.js?v=10';
 
 const calendarOrdinal = day => {
   const [year, month, date] = day.split('-').map(Number);
@@ -7,7 +7,7 @@ const calendarOrdinal = day => {
 const daysBetween = (start, end) => calendarOrdinal(end) - calendarOrdinal(start);
 
 export const monthStart = day => day.slice(0, 7) + '-01';
-export const personalExpenses = records => records.filter(record => !record.sample);
+export const personalExpenses = records => records.filter(record => !record.sample && isExpense(record));
 
 export function shiftMonth(day, offset) {
   const date = fromDay(monthStart(day));

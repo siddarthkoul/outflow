@@ -1,6 +1,6 @@
-import { icon } from './icons.js?v=9';
-import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=9';
-import { goalProgress, monthStart, personalExpenses, shiftMonth, streakDayStatus, streakStats } from './insights.js?v=9';
+import { icon } from './icons.js?v=10';
+import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=10';
+import { goalProgress, monthStart, personalExpenses, shiftMonth, streakDayStatus, streakStats } from './insights.js?v=10';
 
 export const featurePages = {
   streaks: { nav: 'No-spend streaks', shortNav: 'Streaks', title: 'No-spend streaks', icon: 'streak' },

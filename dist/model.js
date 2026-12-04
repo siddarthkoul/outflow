@@ -37,6 +37,7 @@ export function shiftDay(day, delta) {
 export const dayLabel = day => shortDate.format(fromDay(day));
 export const monthLabel = day => new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(fromDay(day));
 export const isDay = day => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && toDay(fromDay(day)) === day;
+export const isExpense = record => record.direction !== 'deposit';
 export const sum = records => records.reduce((total, record) => total + record.cents, 0);
 export const during = (records, start, end) => records.filter(record => record.day >= start && record.day <= end);
 export const descending = (a, b) => b.day.localeCompare(a.day) || b.createdAt - a.createdAt;
