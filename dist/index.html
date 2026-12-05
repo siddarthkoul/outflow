@@ -6,26 +6,46 @@
   <meta name="theme-color" content="#f5f5f5">
   <meta name="description" content="Track everyday expenses, check your spending trends, and keep a monthly budget.">
   <title>OUTFLOW · Personal spending</title>
-  <link rel="icon" href="./assets/mark.svg" type="image/svg+xml">
+  <link rel="icon" href="./assets/mark.svg?v=17" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./assets/icon-180.png">
+  <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./styles.css?v=11">
   <link rel="stylesheet" href="./features.css?v=12">
   <link rel="stylesheet" href="./overview.css?v=12">
   <link rel="stylesheet" href="./statement-import.css">
-  <link rel="stylesheet" href="./cloud.css">
-  <script type="module" src="./app.js?v=13"></script>
+  <link rel="stylesheet" href="./cloud.css?v=16">
+  <script>
+    try {
+      const preference = localStorage.getItem('outflow.appearance');
+      if (preference === 'system') document.documentElement.dataset.appearance = preference;
+      if (preference === 'dark' || (preference === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.dataset.theme = 'dark';
+        document.querySelector('meta[name="theme-color"]').content = '#000000';
+      }
+    } catch { /* Use the light defaults when storage is unavailable. */ }
+  </script>
+  <link rel="stylesheet" href="./appearance.css?v=17">
+  <script type="module" src="./app.js?v=17"></script>
 </head>
 <body>
   <a class="skip-link" href="#workspace">Skip to spending</a>
   <main class="cloud-auth">
     <section class="panel" aria-labelledby="cloud-auth-title">
+      <div class="auth-brand"><img src="./assets/brand.svg" alt="OUTFLOW" width="155" height="25"></div>
       <h1 id="cloud-auth-title">Sign in to OUTFLOW</h1>
-      <p class="feature-note">Sync your spending and preferences across devices.</p>
+      <p id="cloud-auth-description" class="feature-note">Sync your spending and preferences across devices.</p>
       <form id="cloud-auth-form">
-        <label class="detail-field">Email<input name="email" type="email" autocomplete="username" required></label>
-        <label class="detail-field">Password<input name="password" type="password" autocomplete="current-password" required></label>
-        <div class="feature-actions">
-          <button class="key-button primary" type="submit" value="signin" disabled>Sign in</button>
-          <button class="key-button" type="submit" value="signup" disabled>Create account</button>
+        <button id="cloud-google" type="button" class="key-button" disabled>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M21.6 12.2c0-.7-.1-1.3-.2-1.9H12v3.7h5.4a4.6 4.6 0 0 1-2 2.9v2.4h3.2c1.9-1.7 3-4.2 3-7.1ZM12 22c2.7 0 5-.9 6.6-2.5l-3.2-2.6a6 6 0 0 1-9-3.1H3.1v2.5A10 10 0 0 0 12 22ZM6.4 13.8a6 6 0 0 1 0-3.6V7.7H3.1a10 10 0 0 0 0 8.6l3.3-2.5ZM12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9A9.6 9.6 0 0 0 12 2a10 10 0 0 0-8.9 5.7l3.3 2.5A6 6 0 0 1 12 6Z"/></svg>
+          Continue with Google
+        </button>
+        <div id="cloud-auth-divider" class="auth-divider">or</div>
+        <label id="cloud-email-field" class="detail-field">Email<input name="email" type="email" autocomplete="username" required></label>
+        <label id="cloud-password-field" class="detail-field">Password<input name="password" type="password" autocomplete="current-password" required></label>
+        <button id="cloud-auth-submit" class="key-button primary" type="submit" disabled>Sign in</button>
+        <div class="auth-links">
+          <button id="cloud-auth-alternative" class="key-button quiet" type="button" disabled>Create account</button>
+          <button id="cloud-auth-forgot" class="key-button quiet" type="button" disabled>Forgot password?</button>
         </div>
       </form>
       <p class="feature-note" id="cloud-auth-status" role="status"></p>
@@ -38,8 +58,7 @@
   <div class="shell">
     <aside class="rail" aria-label="App navigation">
       <a class="brand" href="#overview" aria-label="Outflow overview">
-        <img src="./assets/mark.svg" alt="" width="38" height="38">
-        <span>OUTFLOW<span class="brand-dot">.</span></span>
+        <img src="./assets/brand.svg" alt="" width="156" height="38">
       </a>
       <nav class="nav" id="navigation" aria-label="Main"></nav>
       <nav class="nav tools-navigation" id="tools-navigation" aria-label="Outflow tools"></nav>
@@ -48,8 +67,7 @@
     <main class="workspace" id="workspace">
       <div class="mobile-brand-bar">
         <a class="brand compact-brand" href="#overview" aria-label="Outflow overview">
-          <img src="./assets/mark.svg" alt="" width="25" height="25">
-          <span>OUTFLOW<span class="brand-dot">.</span></span>
+          <img src="./assets/brand.svg" alt="" width="105" height="25">
         </a>
         <div id="mobile-tools"></div>
       </div>

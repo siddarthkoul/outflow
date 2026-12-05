@@ -1,6 +1,6 @@
 import { categories } from './model.js?v=11';
 
-const settingKeys = ['sound', 'volume', 'days', 'totalDays', 'lastCategory', 'trackingStart', 'celebratedStreak'];
+const settingKeys = ['sound', 'volume', 'days', 'totalDays', 'lastCategory', 'trackingStart', 'celebratedStreak', 'appearance'];
 const canonical = value => Array.isArray(value) ? value.map(canonical) :
   value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
 const serialize = value => JSON.stringify(canonical(value));
@@ -33,7 +33,9 @@ export async function encodeState(state) {
     });
   }
   for (const [position, recurring] of state.recurring.entries()) put('recurring', recurring.id, { ...recurring, position: recurring.position ?? position });
-  for (const key of settingKeys) put('setting', key, { value: state[key] });
+  for (const key of settingKeys) {
+    if (key !== 'appearance' || state.appearance) put('setting', key, { value: state[key] });
+  }
   if (state.dashboard) put('dashboard', 'overview', { layout: state.dashboard });
   return items;
 }

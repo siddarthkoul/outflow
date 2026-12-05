@@ -145,6 +145,7 @@ export function readState(today, key = storageKey) {
         budget: Number.isSafeInteger(saved.budget) && saved.budget > 0 ? saved.budget : null,
         sampleBudget: saved.sampleBudget === true,
         sound: saved.sound !== false,
+        appearance: ['light', 'dark', 'system'].includes(saved.appearance) ? saved.appearance : null,
         volume: Number.isFinite(saved.volume) ? Math.max(0, Math.min(100, saved.volume)) : 28,
         totalDays: [7, 30, 90].includes(saved.totalDays) ? saved.totalDays : 7,
         recurring: Array.isArray(saved.recurring) ? saved.recurring : [],
@@ -158,6 +159,6 @@ export function readState(today, key = storageKey) {
   } catch { /* A blocked or malformed browser store can be replaced on the next successful save. */ }
   return {
     records: key === storageKey ? demoRecords(today) : [], budget: key === storageKey ? 3500000 : null, sampleBudget: key === storageKey, sound: true, volume: 28, days: 30, totalDays: 7, recurring: [], lastCategory: null,
-    dashboard: null, trackingStart: today, celebratedStreak: 0, goals: [],
+    appearance: null, dashboard: null, trackingStart: today, celebratedStreak: 0, goals: [],
   };
 }

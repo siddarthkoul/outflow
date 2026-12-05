@@ -1,0 +1,83 @@
+@property --ink { syntax: "<color>"; inherits: true; initial-value: #242428; }
+@property --canvas { syntax: "<color>"; inherits: true; initial-value: #f6f6f8; }
+@property --rail { syntax: "<color>"; inherits: true; initial-value: #f6f6f8; }
+@property --panel { syntax: "<color>"; inherits: true; initial-value: #fafafa; }
+@property --surface { syntax: "<color>"; inherits: true; initial-value: #ededed; }
+@property --panel-raised { syntax: "<color>"; inherits: true; initial-value: #e9e9e9; }
+@property --line { syntax: "<color>"; inherits: true; initial-value: #dedee3; }
+@property --rule { syntax: "<color>"; inherits: true; initial-value: #e7e7ea; }
+@property --muted { syntax: "<color>"; inherits: true; initial-value: #626267; }
+@property --inverse { syntax: "<color>"; inherits: true; initial-value: #fff; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root.theme-ready { transition: --ink 250ms ease, --canvas 250ms ease, --rail 250ms ease, --panel 250ms ease, --surface 250ms ease, --panel-raised 250ms ease, --line 250ms ease, --rule 250ms ease, --muted 250ms ease, --inverse 250ms ease, --hero-face 250ms ease, --hero-text 250ms ease; }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #ededed;
+  --canvas: #000000;
+  --rail: #000000;
+  --panel: #111111;
+  --surface: #1e1e1e;
+  --panel-raised: #252525;
+  --line: #373737;
+  --rule: #2b2b2b;
+  --muted: #aaa;
+  --inverse: #111111;
+}
+
+.brand img { max-width: 100%; object-fit: contain; }
+[data-theme="dark"] .brand img { filter: invert(1); }
+@property --hero-face { syntax: "<color>"; inherits: true; initial-value: #252527; }
+@property --hero-text { syntax: "<color>"; inherits: true; initial-value: #fafafa; }
+
+:root[data-theme="dark"] { --hero-face: #ececea; --hero-text: #242428; }
+.total-card { background: var(--hero-face); border-color: var(--hero-face); color: var(--hero-text); }
+[data-theme="dark"] .total-card .total-art i { background: #2424280c; }
+[data-theme="dark"] .total-card .total-art i:nth-child(2) { background: #24242812; }
+[data-theme="dark"] .total-card .total-art i:nth-child(3) { background: #24242816; }
+[data-theme="dark"] .total-card .ranges { background: #d9d9d7; }
+[data-theme="dark"] .total-card .ranges::before { background: #303030; }
+[data-theme="dark"] .total-card .ranges button { color: #242428; }
+[data-theme="dark"] .total-card .ranges button[aria-pressed="true"] { color: #fff; }
+[data-theme="dark"] .total-card :focus-visible { outline-color: #242428; }
+[data-theme="dark"] .key-button:is(.primary, .destructive) { --key-face: #313131; --key-hover: #404040; color: #fafafa; }
+[data-theme="dark"] .key-button.emphasis { --key-hover: var(--panel-raised); }
+[data-theme="dark"] .sample-tag:hover { background: var(--panel-raised); }
+[data-theme="dark"] .ranges { background: var(--surface); }
+[data-theme="dark"] .ranges::before { background: #454545; }
+[data-theme="dark"] .bar-fill { background: #686868; }
+[data-theme="dark"] .chart-bar.latest .bar-fill { background: #d2d2d2; }
+[data-theme="dark"] .category-ring { outline: 1px solid var(--line); }
+[data-theme="dark"] .budget-meter { background: var(--surface); }
+[data-theme="dark"] .dialog::backdrop { background: #000a; }
+[data-theme="dark"] .streak-preview-day { background: #333; }
+[data-theme="dark"] .streak-preview-day.untracked { background: #202020; }
+[data-theme="dark"] .streak-preview-day.clear { background: #626262; }
+[data-theme="dark"] .streak-preview-day.spent { background: #c5c5c5; }
+[data-theme="dark"] .streak-preview-day[aria-current="date"] { outline-color: #eee; }
+[data-theme="dark"] .calendar-day.clear { background-image: none; }
+[data-theme="dark"] .feature-stat-dark { background: var(--surface); }
+[data-theme="dark"] .calendar-day.untracked { color: var(--muted); }
+
+.desktop-tools .theme-toggle, #mobile-tools .theme-toggle {
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+  flex: none;
+}
+@media (min-width: 960px) {
+  .desktop-tools { display: flex; align-items: center; gap: 8px; }
+}
+.theme-glyphs { position: relative; display: block; width: 18px; height: 18px; overflow: hidden; }
+.theme-glyphs > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  transition: transform 250ms ease, opacity 250ms ease;
+}
+.theme-sun { opacity: 0; transform: translateY(14px) rotate(35deg); }
+[data-theme="dark"] .theme-sun { opacity: 1; transform: none; }
+[data-theme="dark"] .theme-moon { opacity: 0; transform: translateY(-14px) rotate(-35deg); }

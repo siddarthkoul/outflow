@@ -1,11 +1,11 @@
 import supabaseConfig from './supabase-config.js?v=11';
-import { createCloud } from './cloud.js';
+import { createCloud } from './cloud.js?v=16';
 import { icon } from './icons.js?v=11';
 import {
   amount, categories, categoryFor, categoryTotals, chartBuckets, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, isExpense, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
-} from './model.js?v=11';
+} from './model.js?v=14';
 import { playSound } from './sound.js?v=11';
 import { createFeatures, featurePages } from './features.js?v=11';
 
@@ -114,6 +114,25 @@ function money(slug, value, options = {}) {
   next.frame = requestAnimationFrame(draw);
 }
 
+const systemAppearance = matchMedia('(prefers-color-scheme: dark)');
+
+function applyAppearance(preference = state.appearance ?? 'light') {
+  document.documentElement.dataset.appearance = preference;
+  const dark = preference === 'dark' || (preference === 'system' && systemAppearance.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  $('meta[name="theme-color"]').content = dark ? '#000000' : '#f5f5f5';
+  for (const control of document.querySelectorAll('[data-action="toggle-theme"]')) {
+    const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    control.setAttribute('aria-label', label);
+    control.title = label;
+  }
+  try { localStorage.setItem('outflow.appearance', preference); } catch { /* Storage may be unavailable. */ }
+}
+
+systemAppearance.addEventListener('change', () => {
+  if (document.documentElement.dataset.appearance === 'system') applyAppearance('system');
+});
+
 function dateRange(start, end) {
   if (start === end) return dayLabel(end);
   const startDate = fromDay(start);
@@ -141,13 +160,19 @@ function renderShell(page) {
   const toolsButton = button('Tools', {
     action: 'tools', symbol: 'spark', attributes: 'aria-haspopup="dialog" aria-controls="tools-dialog"',
   });
-  $('#mobile-tools').innerHTML = toolsButton + button('', {
+  const themeLabel = document.documentElement.dataset.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  const themeButton = `<button type="button" class="key-button theme-toggle" data-action="toggle-theme" aria-label="${themeLabel}" title="${themeLabel}">
+    <span class="theme-glyphs" aria-hidden="true"><span class="theme-moon">
+      <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 15.9A9 9 0 0 1 8.1 3.2 9.1 9.1 0 1 0 20.8 15.9Z"/></svg>
+    </span><span class="theme-sun">${icon('sun', 18)}</span></span>
+  </button>`;
+  $('#mobile-tools').innerHTML = themeButton + toolsButton + button('', {
     action: 'settings', symbol: 'settings', classes: 'icon-button', attributes: 'aria-label="Settings" title="Settings"',
   });
   $('#rail-settings').innerHTML = button('Settings', { action: 'settings', symbol: 'settings', style: 'quiet' });
   $('#page-title').textContent = pages[page].title;
   document.title = `${pages[page].title} · OUTFLOW`;
-  $('#page-actions').innerHTML = '<div class="desktop-tools">' + toolsButton + '</div>' + button('Add expense', {
+  $('#page-actions').innerHTML = '<div class="desktop-tools">' + themeButton + toolsButton + '</div>' + button('Add expense', {
     action: 'add', symbol: 'plus', style: 'primary', classes: 'head-add', attributes: 'title="Add expense (N)"',
   });
   renderMeta(page);
@@ -798,6 +823,10 @@ const actions = {
   'show-all-categories': () => showTransactions(),
   'clear-period': () => { activity.period = ''; renderTransactions(); $('#transaction-search').focus(); },
   'budget-edit': () => openBudget(),
+  'toggle-theme': () => {
+    const appearance = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    if (commit({ appearance })) applyAppearance();
+  },
   'toggle-sound': control => {
     if (!commit({ sound: !state.sound })) return;
     audio();
@@ -930,6 +959,7 @@ window.addEventListener('hashchange', () => {
 window.addEventListener('storage', event => {
   if (!activeKey || event.key !== activeKey) return;
   state = readState(toDay(), activeKey);
+  applyAppearance();
   if (!document.querySelector('dialog[open]')) renderPage();
 });
 
@@ -955,30 +985,96 @@ if (supabaseConfig) {
   $('body').classList.add('cloud-auth-required');
   const form = $('#cloud-auth-form');
   const message = $('#cloud-auth-status');
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    const fields = new FormData(form);
-    const mode = event.submitter.value;
-    const password = fields.get('password');
-    if (mode === 'signup' && password.length < 8) {
-      message.textContent = 'Choose a password with at least 8 characters.';
-      return;
-    }
-    for (const button of form.querySelectorAll('button')) button.disabled = true;
+  const email = form.elements.namedItem('email');
+  const password = form.elements.namedItem('password');
+  const google = $('#cloud-google');
+  const submit = $('#cloud-auth-submit');
+  const alternative = $('#cloud-auth-alternative');
+  const forgot = $('#cloud-auth-forgot');
+  const modes = {
+    signin: ['Sign in to OUTFLOW', 'Sync your spending and preferences across devices.', 'Sign in'],
+    signup: ['Create your account', 'Start tracking your spending with OUTFLOW.', 'Create account'],
+    reset: ['Reset your password', 'We’ll send a reset link. Open it in this browser.', 'Send reset link'],
+    recovery: ['Choose a new password', 'Use at least 8 characters.', 'Update password'],
+  };
+  let mode = 'signin';
+
+  function setAuthMode(next) {
+    mode = next;
+    const [title, description, action] = modes[mode];
+    const emailAuth = mode === 'signin' || mode === 'signup';
+    $('#cloud-auth-title').textContent = title;
+    $('#cloud-auth-description').textContent = description;
+    google.hidden = $('#cloud-auth-divider').hidden = !emailAuth;
+    $('#cloud-email-field').hidden = email.disabled = mode === 'recovery';
+    $('#cloud-password-field').hidden = password.disabled = mode === 'reset';
+    password.autocomplete = mode === 'signin' ? 'current-password' : 'new-password';
+    password.minLength = mode === 'signup' || mode === 'recovery' ? 8 : 0;
+    password.value = '';
+    submit.textContent = action;
+    alternative.textContent = mode === 'signin' ? 'Create account' : mode === 'recovery' ? 'Cancel recovery' : 'Back to sign in';
+    forgot.hidden = mode !== 'signin';
+    message.textContent = '';
+  }
+
+  async function runAuth(operation) {
+    const buttons = [...form.querySelectorAll('button')];
+    if (!cloud || submit.disabled) return;
+    buttons.forEach(button => { button.disabled = true; });
+    message.textContent = '';
     try {
-      message.textContent = await cloud.authenticate(mode, { email: fields.get('email').trim(), password });
+      const result = await operation();
+      if (result) message.textContent = result;
+    } catch {
+      message.textContent = 'Could not connect to Supabase. Try again.';
     } finally {
-      form.elements.namedItem('password').value = '';
-      for (const button of form.querySelectorAll('button')) button.disabled = !cloud;
+      buttons.forEach(button => { button.disabled = false; });
+    }
+  }
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    void runAuth(async () => {
+      if (mode === 'reset') return cloud.requestPasswordReset(email.value.trim());
+      if (mode === 'recovery') return cloud.updatePassword(password.value);
+      const result = await cloud.authenticate(mode, { email: email.value.trim(), password: password.value });
+      if (mode === 'signup' && result === 'Check your email for a confirmation link.') setAuthMode('signin');
+      return result;
+    });
+  });
+  google.addEventListener('click', () => { void runAuth(() => cloud.signInWithGoogle()); });
+  forgot.addEventListener('click', () => { setAuthMode('reset'); email.focus(); });
+  alternative.addEventListener('click', () => {
+    if (mode === 'recovery') {
+      void runAuth(async () => {
+        const error = await cloud.signOut();
+        if (!error) setAuthMode('signin');
+        return error?.message;
+      });
+    } else {
+      setAuthMode(mode === 'signin' ? 'signup' : 'signin');
+      email.focus();
     }
   });
+
   void import('./assets/supabase-client.js').then(({ createClient }) => {
+    const client = createClient(supabaseConfig.url, supabaseConfig.key, { auth: { flowType: 'pkce' } });
+    const callback = new URL(location.href);
+    const hasAuthCallback = callback.searchParams.has('code') || callback.searchParams.has('error') ||
+      /(?:^#|&)(?:error|access_token)=/.test(callback.hash);
+    let callbackFailure = false;
     cloud = createCloud({
-      client: createClient(supabaseConfig.url, supabaseConfig.key),
+      client,
+      onRecovery: () => {
+        document.body.classList.add('cloud-auth-required');
+        form.hidden = false;
+        $('#cloud-connect-controls').hidden = true;
+        if (mode !== 'recovery') setAuthMode('recovery');
+      },
       onStatus: status => {
         const output = $('#cloud-status');
         if (output) output.textContent = status;
-        if (!activeKey || !state.cloudBase) message.textContent = status;
+        if ((!activeKey || !state.cloudBase) && !callbackFailure && mode !== 'recovery') message.textContent = status;
       },
       onAccount: key => {
         const changed = activeKey !== key;
@@ -994,6 +1090,7 @@ if (supabaseConfig) {
         document.body.classList.toggle('cloud-auth-required', !ready);
         form.hidden = Boolean(key);
         $('#cloud-connect-controls').hidden = !key || ready;
+        if (ready) applyAppearance();
         if (ready) {
           if (document.querySelector('dialog[open]')) refreshPage();
           else renderPage();
@@ -1001,6 +1098,17 @@ if (supabaseConfig) {
         }
       },
     });
+    if (hasAuthCallback) {
+      void client.auth.initialize().then(({ error }) => {
+        const unhandledCode = new URLSearchParams(location.search).has('code');
+        if (!error && !unhandledCode && !callback.searchParams.has('error') && !/(?:^#|&)error=/.test(callback.hash)) return;
+        callbackFailure = true;
+        for (const key of ['code', 'error', 'error_code', 'error_description', 'sb_flow_id']) callback.searchParams.delete(key);
+        if (/(?:^#|&)(?:error|access_token)=/.test(callback.hash)) callback.hash = '';
+        history.replaceState(history.state, '', callback);
+        message.textContent = 'This sign-in or reset link could not be completed. Try again in this browser.';
+      });
+    }
     for (const button of form.querySelectorAll('button')) button.disabled = false;
     $('#cloud-connect-controls').addEventListener('click', event => {
       if (event.target.id === 'cloud-connect-retry') void cloud.sync();
@@ -1010,11 +1118,13 @@ if (supabaseConfig) {
     });
   }).catch(() => { message.textContent = 'The Supabase client could not load.'; });
 } else {
+  applyAppearance();
   if (!localStorageAvailable()) notify('Browser storage is unavailable.', 'close');
   renderPage();
   syncRecurring();
 }
 scheduleDateRefresh();
+requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add('theme-ready')));
 
 function localStorageAvailable() {
   try {

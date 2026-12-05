@@ -1,15 +1,19 @@
 import { readState, storageKey, toDay } from './model.js?v=11';
 import { applyChanges, changesSince, decodeState, encodeState, fingerprint, mergeLegacy } from './sync-state.js';
 
+const redirectTo = location.origin + location.pathname;
+const recoveryKey = 'outflow.password-recovery';
+
 const legacyClaim = storageKey + ':migrated-to';
 const accountKey = id => storageKey + ':' + id;
 
-export function createCloud({ client, onAccount, onStatus }) {
+export function createCloud({ client, onAccount, onStatus, onRecovery }) {
   let account = null;
   let activeRun;
   let scheduled;
   let status = 'Sign in to sync OUTFLOW.';
   let busy = false;
+  let recoveryUser;
 
   function report(message) {
     status = message;
@@ -125,7 +129,22 @@ export function createCloud({ client, onAccount, onStatus }) {
   }
 
   client.auth.onAuthStateChange((event, session) => {
-    setTimeout(() => selectAccount(session?.user), 0);
+    const user = session?.user;
+    if (event === 'PASSWORD_RECOVERY' && user) {
+      recoveryUser = user.id;
+      try { sessionStorage.setItem(recoveryKey, user.id); } catch { /* Recovery still works in memory. */ }
+    } else if (!user) {
+      recoveryUser = undefined;
+      try { sessionStorage.removeItem(recoveryKey); } catch { /* No stored recovery state. */ }
+    } else if (event === 'INITIAL_SESSION') {
+      try {
+        if (sessionStorage.getItem(recoveryKey) === user.id) recoveryUser = user.id;
+      } catch { /* No stored recovery state. */ }
+    }
+    setTimeout(() => {
+      if (user && user.id === recoveryUser) onRecovery();
+      else selectAccount(user);
+    }, 0);
   });
   window.addEventListener('online', () => { void sync(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void sync(); });
@@ -136,13 +155,33 @@ export function createCloud({ client, onAccount, onStatus }) {
     busy = true;
     try {
       const result = mode === 'signup'
-        ? await client.auth.signUp({ ...credentials, options: { emailRedirectTo: location.origin + location.pathname } })
+        ? await client.auth.signUp({ ...credentials, options: { emailRedirectTo: redirectTo } })
         : await client.auth.signInWithPassword(credentials);
       if (result.error) return result.error.message;
       if (!result.data.session) return 'Check your email for a confirmation link.';
       return '';
     } catch { return 'Could not connect to Supabase. Try again.'; }
     finally { busy = false; }
+  }
+
+  async function signInWithGoogle() {
+    const { error } = await client.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } });
+    return error?.message ?? 'Redirecting to Google…';
+  }
+
+  async function requestPasswordReset(email) {
+    const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
+    return error?.message ?? 'If an account exists for that email, you’ll receive a reset link.';
+  }
+
+  async function updatePassword(password) {
+    if (!recoveryUser) return 'Request a new password reset link.';
+    const { data, error } = await client.auth.updateUser({ password });
+    if (error) return error.message;
+    recoveryUser = undefined;
+    try { sessionStorage.removeItem(recoveryKey); } catch { /* No stored recovery state. */ }
+    selectAccount(data.user);
+    return '';
   }
 
   function canMigrate() {
@@ -170,5 +209,5 @@ export function createCloud({ client, onAccount, onStatus }) {
     return error;
   }
 
-  return { authenticate, canMigrate, migrate, schedule, signOut, sync, getStatus: () => status };
+  return { authenticate, signInWithGoogle, requestPasswordReset, updatePassword, canMigrate, migrate, schedule, signOut, sync, getStatus: () => status };
 }
