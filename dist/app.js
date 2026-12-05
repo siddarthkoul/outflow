@@ -11,7 +11,6 @@ import { createFeatures, featurePages } from './features.js?v=11';
 
 import { createRecurring, collectDue } from './recurring.js?v=11';
 import { createStatementImport } from './statement-import.js';
-import { createDashboard } from './widgets.js?v=11';
 import { goalProgress, personalExpenses, streakDayStatus, streakStats } from './insights.js?v=11';
 
 const $ = selector => document.querySelector(selector);
@@ -27,6 +26,7 @@ const mainPages = {
   recurring: { nav: 'Recurring', title: 'Recurring expenses', icon: 'repeat' },
 };
 const pages = { ...mainPages, ...featurePages };
+const mobileOverview = matchMedia('(max-width: 699px)');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const moneyAnimation = new WeakMap();
 let activeKey = supabaseConfig ? null : storageKey;
@@ -140,13 +140,13 @@ function renderShell(page) {
   const toolsButton = button('Tools', {
     action: 'tools', symbol: 'spark', attributes: 'aria-haspopup="dialog" aria-controls="tools-dialog"',
   });
-  $('#mobile-tools').innerHTML = toolsButton;
+  $('#mobile-tools').innerHTML = toolsButton + button('', {
+    action: 'settings', symbol: 'settings', classes: 'icon-button', attributes: 'aria-label="Settings" title="Settings"',
+  });
   $('#rail-settings').innerHTML = button('Settings', { action: 'settings', symbol: 'settings', style: 'quiet' });
   $('#page-title').textContent = pages[page].title;
   document.title = `${pages[page].title} · OUTFLOW`;
-  $('#page-actions').innerHTML = '<div class="desktop-tools">' + toolsButton + '</div>' + button('', {
-    action: 'settings', symbol: 'settings', classes: 'settings-button', attributes: 'aria-label="Settings" title="Settings"',
-  }) + button('Add expense', {
+  $('#page-actions').innerHTML = '<div class="desktop-tools">' + toolsButton + '</div>' + button('Add expense', {
     action: 'add', symbol: 'plus', style: 'primary', classes: 'head-add', attributes: 'title="Add expense (N)"',
   });
   renderMeta(page);
@@ -170,7 +170,7 @@ function rangeControl(kind, label) {
 }
 
 function renderOverview() {
-  dashboard.render({
+  const cards = {
     total: `<section class="panel total-card" aria-labelledby="total-heading">
       <div class="total-copy">
         <div class="panel-head"><h2 id="total-heading">Total spending</h2>${rangeControl("totalDays", "Total spending range")}</div>
@@ -210,7 +210,6 @@ function renderOverview() {
       <div id="recent"></div>
     </section>`,
     budget: `<section class="panel budget-panel" id="budget-summary"></section>`,
-    recurring: `<section class="panel recurring-panel" id="recurring-summary"></section>`,
     count: `<section class="panel stat">
       <span class="stat-icon">${icon('receipt', 22)}</span>
       <div><h2>Transaction count</h2><div class="stat-number" id="widget-transaction-count"></div></div>
@@ -218,9 +217,23 @@ function renderOverview() {
     </section>`,
     streaks: `<section class="panel" id="widget-streaks"></section>`,
     savings: `<section class="panel" id="widget-savings"></section>`,
-  });
+  };
+  const stats = ['today', 'average', 'budget', 'count'];
+  const order = ['total', ...stats, 'trends', 'categories', 'streaks', 'savings', 'recent'];
+  view.innerHTML = `<div class="overview-grid">${order.map(id =>
+    `<div class="overview-card${stats.includes(id) ? ' overview-stat' : ''}" data-widget="${id}">${cards[id]}</div>`).join('')}</div>`;
+  placeRecentTransactions();
   updateOverview();
 }
+
+function placeRecentTransactions() {
+  const recent = view.querySelector('[data-widget="recent"]');
+  if (!recent) return;
+  if (mobileOverview.matches) view.querySelector('[data-widget="categories"]').before(recent);
+  else recent.parentElement.append(recent);
+}
+
+mobileOverview.addEventListener('change', placeRecentTransactions);
 
 function dashboardStreaks(today) {
   const records = personalExpenses(state.records);
@@ -290,7 +303,6 @@ function updateOverview(animate = false, scope = "all") {
         <div class="widget-goal-progress"><div class="budget-meter" role="meter" aria-label="${escapeText(goal.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.percentage}">
           <span style="width:${progress.percentage}%"></span></div><span>${progress.percentage}%</span></div></li>`;
     }).join('')}</ul>` : '<p class="empty-state">Create a savings goal to see its progress here.</p>');
-  $('#recurring-summary').innerHTML = recurring.summary();
   const budget = $('#budget-summary');
   const oldWidth = budget.querySelector('.budget-meter span')?.style.width;
   budget.innerHTML = budgetCard(today, false, true);
@@ -477,8 +489,13 @@ function renderBudget() {
 function renderPage(transition = false) {
   const page = currentPage();
   const changed = renderedPage !== page;
-  renderedPage = page;
   renderedDate = toDay();
+  if (!changed && page === 'overview') {
+    // Keep the cards and focused controls mounted during same-page refreshes.
+    updateOverview(true);
+    return;
+  }
+  renderedPage = page;
   renderShell(page);
   if (page === 'overview') renderOverview();
   if (page === 'transactions') renderTransactions();
@@ -699,11 +716,6 @@ function syncRecurring() {
   else run();
 }
 
-const dashboard = createDashboard({
-  view, getLayout: () => state.dashboard, saveLayout: layout => commit({ dashboard: { widgets: layout } }),
-  button, modalHead, notify, reducedMotion,
-});
-
 const statementImport = createStatementImport({
   button, modalHead, escapeText, getRecords: () => state.records, audio, notify,
   importRecords: incoming => {
@@ -723,7 +735,6 @@ const statementImport = createStatementImport({
 });
 
 const actions = {
-  ...dashboard.actions,
   ...features.actions,
   ...recurring.actions,
   'statement-open': statementImport.open,
@@ -968,6 +979,7 @@ if (supabaseConfig) {
         if (changed) {
           for (const modal of document.querySelectorAll('dialog[open]')) modal.close();
           view.replaceChildren();
+          renderedPage = undefined;
           activity = { query: '', category: '', period: '' };
         }
         state = readState(toDay(), key);
