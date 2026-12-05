@@ -1,6 +1,6 @@
-import { icon } from './icons.js?v=10';
-import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=10';
-import { goalProgress, monthStart, personalExpenses, shiftMonth, streakDayStatus, streakStats } from './insights.js?v=10';
+import { icon } from './icons.js?v=11';
+import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=11';
+import { goalProgress, monthStart, personalExpenses, shiftMonth, streakDayStatus, streakStats } from './insights.js?v=11';
 
 export const featurePages = {
   streaks: { nav: 'No-spend streaks', shortNav: 'Streaks', title: 'No-spend streaks', icon: 'streak' },
@@ -202,7 +202,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
       const before = goalProgress(goal, today);
       previousProgress = before.percentage;
       if (withdrawal && cents > before.saved) return error('You can only withdraw what you’ve saved.', fields.amount);
-      const entry = { id: crypto.randomUUID(), day: today, cents: withdrawal ? -cents : cents };
+      const entry = { id: crypto.randomUUID(), day: today, createdAt: Date.now(), cents: withdrawal ? -cents : cents };
       const updated = { ...goal, entries: [...goal.entries, entry] };
       celebration = !before.complete && goalProgress(updated, today).complete;
       nextGoals = goals.map(item => item.id === goal.id ? updated : item);

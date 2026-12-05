@@ -7,14 +7,34 @@
   <meta name="description" content="Track everyday expenses, check your spending trends, and keep a monthly budget.">
   <title>OUTFLOW · Personal spending</title>
   <link rel="icon" href="./assets/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=10">
-  <link rel="stylesheet" href="./features.css?v=10">
-  <link rel="stylesheet" href="./widgets.css?v=10">
+  <link rel="stylesheet" href="./styles.css?v=11">
+  <link rel="stylesheet" href="./features.css?v=11">
+  <link rel="stylesheet" href="./widgets.css?v=11">
   <link rel="stylesheet" href="./statement-import.css">
-  <script type="module" src="./app.js?v=10"></script>
+  <link rel="stylesheet" href="./cloud.css">
+  <script type="module" src="./app.js?v=11"></script>
 </head>
 <body>
   <a class="skip-link" href="#workspace">Skip to spending</a>
+  <main class="cloud-auth">
+    <section class="panel" aria-labelledby="cloud-auth-title">
+      <h1 id="cloud-auth-title">Sign in to OUTFLOW</h1>
+      <p class="feature-note">Sync your spending and preferences across devices.</p>
+      <form id="cloud-auth-form">
+        <label class="detail-field">Email<input name="email" type="email" autocomplete="username" required></label>
+        <label class="detail-field">Password<input name="password" type="password" autocomplete="current-password" required></label>
+        <div class="feature-actions">
+          <button class="key-button primary" type="submit" value="signin" disabled>Sign in</button>
+          <button class="key-button" type="submit" value="signup" disabled>Create account</button>
+        </div>
+      </form>
+      <p class="feature-note" id="cloud-auth-status" role="status"></p>
+      <div class="feature-actions" id="cloud-connect-controls" hidden>
+        <button type="button" class="key-button" id="cloud-connect-retry">Retry sync</button>
+        <button type="button" class="key-button quiet" id="cloud-connect-signout">Sign out</button>
+      </div>
+    </section>
+  </main>
   <div class="shell">
     <aside class="rail" aria-label="App navigation">
       <a class="brand" href="#overview" aria-label="Outflow overview">

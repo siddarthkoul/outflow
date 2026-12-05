@@ -1,4 +1,4 @@
-import { icon } from './icons.js?v=10';
+import { icon } from './icons.js?v=11';
 
 const sizes = ['small', 'medium', 'large'];
 const definitions = [

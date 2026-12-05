@@ -1,16 +1,18 @@
-import { icon } from './icons.js?v=10';
+import supabaseConfig from './supabase-config.js?v=11';
+import { createCloud } from './cloud.js';
+import { icon } from './icons.js?v=11';
 import {
   amount, categories, categoryFor, categoryTotals, chartBuckets, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, isExpense, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
-} from './model.js?v=10';
-import { playSound } from './sound.js?v=10';
-import { createFeatures, featurePages } from './features.js?v=10';
+} from './model.js?v=11';
+import { playSound } from './sound.js?v=11';
+import { createFeatures, featurePages } from './features.js?v=11';
 
-import { createRecurring, collectDue } from './recurring.js?v=10';
+import { createRecurring, collectDue } from './recurring.js?v=11';
 import { createStatementImport } from './statement-import.js';
-import { createDashboard } from './widgets.js?v=10';
-import { goalProgress, personalExpenses, streakDayStatus, streakStats } from './insights.js?v=10';
+import { createDashboard } from './widgets.js?v=11';
+import { goalProgress, personalExpenses, streakDayStatus, streakStats } from './insights.js?v=11';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -27,7 +29,9 @@ const mainPages = {
 const pages = { ...mainPages, ...featurePages };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const moneyAnimation = new WeakMap();
-let state = readState(toDay());
+let activeKey = supabaseConfig ? null : storageKey;
+let cloud;
+let state = readState(toDay(), activeKey);
 let activity = { query: '', category: '', period: '' };
 let renderedPage;
 let renderedDate;
@@ -66,11 +70,13 @@ function notify(message, symbol = 'check') {
 }
 
 function commit(next = {}) {
+  if (!activeKey) return false;
   const updated = { ...state, ...next };
   if (next.records) updated.trackingStart = trackingStartFor(updated.records, updated.trackingStart);
   try {
-    localStorage.setItem(storageKey, JSON.stringify(updated));
+    localStorage.setItem(activeKey, JSON.stringify(updated));
     state = updated;
+    cloud?.schedule();
     return true;
   } catch {
     notify('Browser storage is unavailable. Your changes could not be saved.', 'close');
@@ -654,7 +660,13 @@ function renderSettings() {
       <input id="sound-volume" type="range" min="0" max="100" value="${state.volume}"></div>
     ${hasSamples() ? `<div class="settings-row"><div><strong>Sample data</strong><p>Remove the example expenses and example budget.</p></div>
       ${button('Remove samples', { action: 'clear-samples' })}</div><div id="sample-confirm"></div>` : ''}
-    <p class="storage-note">Your expenses and preferences are saved in this browser.</p>`;
+    ${cloud ? `<section class="cloud-settings">
+      <strong>Account sync</strong><p id="cloud-status" class="feature-note" role="status">${escapeText(cloud.getStatus())}</p>
+      <div class="feature-actions">${button('Sync now', { action: 'cloud-sync' })}
+        ${cloud.canMigrate() ? button('Import this browser’s data', { action: 'cloud-migrate' }) : ''}
+        ${button('Sign out', { action: 'cloud-signout', style: 'quiet' })}</div>
+      <div id="cloud-migrate-confirm"></div>
+    </section>` : '<p class="storage-note">Your expenses and preferences are saved in this browser.</p>'}`;
 }
 
 function showTransactions(category = '') {
@@ -675,12 +687,15 @@ const recurring = createRecurring({
 });
 
 function syncRecurring() {
+  const key = activeKey;
+  if (!key) return;
   const run = () => {
-    state = readState(toDay());
+    if (activeKey !== key) return;
+    state = readState(toDay(), key);
     const changes = collectDue(state, toDay());
     if (changes && commit(changes) && !document.querySelector('dialog[open]')) refreshPage();
   };
-  if (navigator.locks) void navigator.locks.request('outflow-recurring', run);
+  if (navigator.locks) void navigator.locks.request('outflow-records:' + key, run);
   else run();
 }
 
@@ -692,8 +707,10 @@ const dashboard = createDashboard({
 const statementImport = createStatementImport({
   button, modalHead, escapeText, getRecords: () => state.records, audio, notify,
   importRecords: incoming => {
+    const key = activeKey;
     const save = () => {
-      state = readState(toDay());
+      if (!key || key !== activeKey) return null;
+      state = readState(toDay(), key);
       const keys = new Set(state.records.map(record => record.statementKey).filter(Boolean));
       const fresh = incoming.filter(record => !keys.has(record.statementKey));
       if (!fresh.length) return 0;
@@ -701,7 +718,7 @@ const statementImport = createStatementImport({
       refreshPage();
       return fresh.length;
     };
-    return navigator.locks ? navigator.locks.request('outflow-recurring', save) : save();
+    return navigator.locks ? navigator.locks.request('outflow-records:' + key, save) : save();
   },
 });
 
@@ -710,6 +727,36 @@ const actions = {
   ...features.actions,
   ...recurring.actions,
   'statement-open': statementImport.open,
+  'cloud-sync': () => { void cloud.sync(); },
+  'cloud-migrate': () => {
+    $('#cloud-migrate-confirm').innerHTML = `<div class="confirmation">
+      <p>Copy expenses, budgets, goals, schedules and preferences from this browser to your signed-in account?</p>
+      ${button('Cancel', { action: 'cloud-cancel-migrate', style: 'quiet' })}
+      ${button('Import local data', { action: 'cloud-confirm-migrate', style: 'primary' })}
+    </div>`;
+    $('[data-action="cloud-cancel-migrate"]').focus();
+  },
+  'cloud-cancel-migrate': () => {
+    $('#cloud-migrate-confirm').replaceChildren();
+    $('[data-action="cloud-migrate"]').focus();
+  },
+  'cloud-confirm-migrate': async control => {
+    control.disabled = true;
+    try {
+      if (await cloud.migrate()) {
+        renderSettings();
+        $('[data-action="cloud-sync"]').focus();
+      } else if (activeKey && settingsDialog.open) notify('Could not import local data. Try again.', 'close');
+    } catch { if (activeKey && settingsDialog.open) notify('Could not import local data.', 'close'); }
+    finally { control.disabled = false; }
+  },
+  'cloud-signout': async control => {
+    control.disabled = true;
+    try {
+      if (await cloud.signOut()) notify('Could not sign out. Try again.', 'close');
+    } catch { notify('Could not sign out. Try again.', 'close'); }
+    finally { control.disabled = false; }
+  },
   add: () => openExpense(),
   edit: control => {
     const record = state.records.find(item => item.id === control.dataset.id);
@@ -827,7 +874,7 @@ document.addEventListener('change', event => {
 });
 
 document.addEventListener('keydown', event => {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.defaultPrevented) return;
+  if (!activeKey || document.body.classList.contains('cloud-auth-required') || event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.defaultPrevented) return;
   const target = event.target;
   const isField = target.matches?.('input, select, textarea, [contenteditable="true"]');
   if (expenseDialog.open && keys.includes(event.key) && (!isField || target.id === 'expense-amount')) {
@@ -859,17 +906,17 @@ view.addEventListener('focusout', event => {
 });
 
 window.addEventListener('hashchange', () => {
-  if (location.hash === '#workspace') return;
+  if (!activeKey || document.body.classList.contains('cloud-auth-required') || location.hash === '#workspace') return;
   renderPage(true);
 });
 window.addEventListener('storage', event => {
-  if (event.key !== storageKey) return;
-  state = readState(toDay());
+  if (!activeKey || event.key !== activeKey) return;
+  state = readState(toDay(), activeKey);
   if (!document.querySelector('dialog[open]')) renderPage();
 });
 
 function refreshDate() {
-  if (renderedDate !== toDay() && !document.querySelector('dialog[open]')) renderPage();
+  if (activeKey && !document.body.classList.contains('cloud-auth-required') && renderedDate !== toDay() && !document.querySelector('dialog[open]')) renderPage();
 }
 
 function scheduleDateRefresh() {
@@ -886,14 +933,73 @@ document.addEventListener('visibilitychange', () => {
 });
 document.addEventListener('close', refreshDate, true);
 
-if (!localStorageAvailable()) notify('Browser storage is unavailable.', 'close');
-renderPage();
-syncRecurring();
+if (supabaseConfig) {
+  $('body').classList.add('cloud-auth-required');
+  const form = $('#cloud-auth-form');
+  const message = $('#cloud-auth-status');
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const fields = new FormData(form);
+    const mode = event.submitter.value;
+    const password = fields.get('password');
+    if (mode === 'signup' && password.length < 8) {
+      message.textContent = 'Choose a password with at least 8 characters.';
+      return;
+    }
+    for (const button of form.querySelectorAll('button')) button.disabled = true;
+    try {
+      message.textContent = await cloud.authenticate(mode, { email: fields.get('email').trim(), password });
+    } finally {
+      form.elements.namedItem('password').value = '';
+      for (const button of form.querySelectorAll('button')) button.disabled = !cloud;
+    }
+  });
+  void import('./assets/supabase-client.js').then(({ createClient }) => {
+    cloud = createCloud({
+      client: createClient(supabaseConfig.url, supabaseConfig.key),
+      onStatus: status => {
+        const output = $('#cloud-status');
+        if (output) output.textContent = status;
+        if (!activeKey || !state.cloudBase) message.textContent = status;
+      },
+      onAccount: key => {
+        const changed = activeKey !== key;
+        activeKey = key;
+        if (changed) {
+          for (const modal of document.querySelectorAll('dialog[open]')) modal.close();
+          view.replaceChildren();
+          activity = { query: '', category: '', period: '' };
+        }
+        state = readState(toDay(), key);
+        const ready = Boolean(key && state.cloudBase);
+        document.body.classList.toggle('cloud-auth-required', !ready);
+        form.hidden = Boolean(key);
+        $('#cloud-connect-controls').hidden = !key || ready;
+        if (ready) {
+          if (document.querySelector('dialog[open]')) refreshPage();
+          else renderPage();
+          syncRecurring();
+        }
+      },
+    });
+    for (const button of form.querySelectorAll('button')) button.disabled = false;
+    $('#cloud-connect-controls').addEventListener('click', event => {
+      if (event.target.id === 'cloud-connect-retry') void cloud.sync();
+      if (event.target.id === 'cloud-connect-signout') void cloud.signOut().catch(() => {
+        message.textContent = 'Could not sign out. Try again.';
+      });
+    });
+  }).catch(() => { message.textContent = 'The Supabase client could not load.'; });
+} else {
+  if (!localStorageAvailable()) notify('Browser storage is unavailable.', 'close');
+  renderPage();
+  syncRecurring();
+}
 scheduleDateRefresh();
 
 function localStorageAvailable() {
   try {
-    const existing = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+    const existing = JSON.parse(localStorage.getItem(activeKey) ?? 'null');
     if (existing?.trackingStart === state.trackingStart) return true;
   } catch { /* The write below handles an unavailable store. */ }
   return commit();

@@ -56,3 +56,6 @@ coverage/
 .DS_Store
 
 # dist/ contains OUTFLOW's application source and static assets.
+
+# Vercel local state
+.vercel/

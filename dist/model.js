@@ -131,15 +131,16 @@ function readGoals(value) {
   }));
 }
 
-export function readState(today) {
+export function readState(today, key = storageKey) {
   try {
-    const raw = localStorage.getItem(storageKey);
+    const raw = localStorage.getItem(key);
     const saved = raw ? JSON.parse(raw) : null;
     if (Array.isArray(saved?.records)) {
       const records = saved.records.filter(record => record && typeof record.id === 'string' && isDay(record.day) &&
         Number.isSafeInteger(record.cents) && record.cents > 0);
       return {
         records,
+        cloudBase: saved.cloudBase ?? null,
         dashboard: Array.isArray(saved.dashboard) || Array.isArray(saved.dashboard?.widgets) ? saved.dashboard : null,
         budget: Number.isSafeInteger(saved.budget) && saved.budget > 0 ? saved.budget : null,
         sampleBudget: saved.sampleBudget === true,
@@ -156,7 +157,7 @@ export function readState(today) {
     }
   } catch { /* A blocked or malformed browser store can be replaced on the next successful save. */ }
   return {
-    records: demoRecords(today), budget: 3500000, sampleBudget: true, sound: true, volume: 28, days: 30, totalDays: 7, recurring: [], lastCategory: null,
+    records: key === storageKey ? demoRecords(today) : [], budget: key === storageKey ? 3500000 : null, sampleBudget: key === storageKey, sound: true, volume: 28, days: 30, totalDays: 7, recurring: [], lastCategory: null,
     dashboard: null, trackingStart: today, celebratedStreak: 0, goals: [],
   };
 }

@@ -1,0 +1,9 @@
+.cloud-auth { display: none; padding: max(20px, env(safe-area-inset-top)) 15px; }
+.cloud-auth-required .shell, .cloud-auth-required .skip-link { display: none; }
+.cloud-auth-required .cloud-auth { display: grid; min-height: 100dvh; align-items: center; justify-content: center; }
+.cloud-auth .panel { width: min(100%, 440px); padding: 26px; }
+.cloud-auth h1 { font-size: clamp(1.6rem, 6vw, 2.15rem); }
+#cloud-auth-form { display: grid; gap: 12px; margin-top: 17px; }
+#cloud-auth-form[hidden], #cloud-connect-controls[hidden] { display: none; }
+.cloud-settings { border-top: 1px solid var(--rule); margin-top: 15px; padding-top: 14px; }
+.cloud-settings .feature-actions, #cloud-connect-controls { margin-top: 10px; }

@@ -1,4 +1,4 @@
-import { amount, categories, dayLabel, isDay, toDay } from './model.js?v=10';
+import { amount, categories, dayLabel, isDay, toDay } from './model.js?v=11';
 import { bankAmount, describeBankRow, readBankPdf, statementKey } from './bank-statement.js';
 
 export function createStatementImport({ button, modalHead, escapeText, getRecords, importRecords, audio, notify }) {
