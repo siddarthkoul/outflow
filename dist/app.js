@@ -1,13 +1,13 @@
 import supabaseConfig from './supabase-config.js?v=11';
 import { createCloud } from './cloud.js?v=16';
-import { icon } from './icons.js?v=11';
+import { icon } from './icons.js?v=18';
 import {
   amount, categories, categoryFor, categoryTotals, chartBuckets, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, isExpense, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
 } from './model.js?v=14';
 import { playSound } from './sound.js?v=11';
-import { createFeatures, featurePages } from './features.js?v=11';
+import { createFeatures, featurePages } from './features.js?v=18';
 
 import { createRecurring, collectDue } from './recurring.js?v=11';
 import { createStatementImport } from './statement-import.js';

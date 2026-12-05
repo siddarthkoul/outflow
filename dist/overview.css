@@ -51,7 +51,7 @@
 .total-card .ranges::before { background: #eee; }
 .total-card .ranges button { color: #fff; }
 .total-card .ranges button[aria-pressed="true"] { color: #252527; }
-.total-card :focus-visible { outline-color: #fff; }
+.total-card { --focus-ink: var(--hero-text, #fff); }
 
 .widget-budget-head {
   display: grid;

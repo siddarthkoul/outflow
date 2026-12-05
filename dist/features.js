@@ -1,4 +1,4 @@
-import { icon } from './icons.js?v=11';
+import { icon } from './icons.js?v=18';
 import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=11';
 import { goalProgress, monthStart, personalExpenses, shiftMonth, streakDayStatus, streakStats } from './insights.js?v=11';
 

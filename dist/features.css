@@ -114,8 +114,10 @@
 }
 .calendar-day.spent, .calendar-legend .spent { color: var(--inverse); background: var(--ink); }
 .calendar-day.pending, .calendar-legend .pending { border-style: dashed; background: var(--panel); }
-.calendar-day.spent[aria-pressed="true"] { box-shadow: none; }
-.calendar-day[aria-pressed="true"], .calendar-day:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.calendar-day[aria-pressed="true"] { box-shadow: var(--focus-shadow); }
+@media (forced-colors: active) {
+  .calendar-day[aria-pressed="true"] { outline: 2px solid Highlight; }
+}
 .calendar-day:hover:not(:disabled) { filter: contrast(.84); }
 .calendar-day:active:not(:disabled) { transform: translate(1px, 2px); box-shadow: none; }
 .calendar-day.untracked { color: #757575; border-color: var(--rule); background: var(--canvas); box-shadow: none; cursor: default; font-weight: 600; }

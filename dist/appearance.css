@@ -41,7 +41,6 @@
 [data-theme="dark"] .total-card .ranges::before { background: #303030; }
 [data-theme="dark"] .total-card .ranges button { color: #242428; }
 [data-theme="dark"] .total-card .ranges button[aria-pressed="true"] { color: #fff; }
-[data-theme="dark"] .total-card :focus-visible { outline-color: #242428; }
 [data-theme="dark"] .key-button:is(.primary, .destructive) { --key-face: #313131; --key-hover: #404040; color: #fafafa; }
 [data-theme="dark"] .key-button.emphasis { --key-hover: var(--panel-raised); }
 [data-theme="dark"] .sample-tag:hover { background: var(--panel-raised); }
