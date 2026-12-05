@@ -29,6 +29,7 @@ const pages = { ...mainPages, ...featurePages };
 const mobileOverview = matchMedia('(max-width: 699px)');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const moneyAnimation = new WeakMap();
+const renderedMarkup = new WeakMap();
 let activeKey = supabaseConfig ? null : storageKey;
 let cloud;
 let state = readState(toDay(), activeKey);
@@ -97,7 +98,7 @@ function money(slug, value, options = {}) {
   if (slug === 'total') el.classList.toggle('long-amount', final.length > 10);
   if (!animate || !previous || reducedMotion.matches || previous.current === value) {
     next.current = value;
-    el.textContent = final;
+    if (el.textContent !== final) el.textContent = final;
     return;
   }
 
@@ -152,11 +153,19 @@ function renderShell(page) {
   renderMeta(page);
 }
 
+// Keep unchanged content mounted so browser scroll anchors survive background refreshes.
+function updateMarkup(element, markup) {
+  if (renderedMarkup.get(element) === markup) return false;
+  element.innerHTML = markup;
+  renderedMarkup.set(element, markup);
+  return true;
+}
+
 function renderMeta(page) {
   const { today, start } = range(toDay(), state.totalDays);
   const label = page === 'overview' ? dateRange(start, today) : page === 'budget' ? monthLabel(today) : '';
-  $('#page-meta').innerHTML = (label ? `<span class="period">${icon('calendar', 17)}<span>${label}</span></span>` : '') +
-    (hasSamples() && Object.hasOwn(mainPages, page) ? `<button type="button" class="sample-tag" data-action="settings">${label ? '' : icon('receipt', 15)} Sample data</button>` : '');
+  updateMarkup($('#page-meta'), (label ? `<span class="period">${icon('calendar', 17)}<span>${label}</span></span>` : '') +
+    (hasSamples() && Object.hasOwn(mainPages, page) ? `<button type="button" class="sample-tag" data-action="settings">${label ? '' : icon('receipt', 15)} Sample data</button>` : ''));
 }
 
 function panelHeader(title, controls = '') {
@@ -274,10 +283,10 @@ function updateOverview(animate = false, scope = "all") {
     $('#today-detail').textContent = `${todayRecords.length} ${todayRecords.length === 1 ? 'expense' : 'expenses'}`;
 
     const difference = prior ? Math.round(100 * (total - prior) / prior) : 0;
-    $('#spend-comparison').innerHTML = prior || !total
+    updateMarkup($('#spend-comparison'), prior || !total
       ? `<span class="change-chip">${difference ? `<span class="change-direction ${difference > 0 ? 'up' : ''}">${icon('down', 15)}</span>${difference > 0 ? '+' : '−'}${Math.abs(difference)}%` : 'No change'}</span>
         <span>vs. previous ${state.totalDays} days</span>`
-      : `<span class="change-chip">No prior spending</span><span>Previous ${state.totalDays} days</span>`;
+      : `<span class="change-chip">No prior spending</span><span>Previous ${state.totalDays} days</span>`);
 
     renderMeta('overview');
   }
@@ -290,24 +299,24 @@ function updateOverview(animate = false, scope = "all") {
   if (scope !== "totalDays") {
     const trend = during(spending, range(today).start, today);
     renderChart(trend, today);
-    renderCategorySummary(trend, sum(trend));
-    if (animate && !reducedMotion.matches) $('#category-summary').animate([{ opacity: .65 }, { opacity: 1 }], { duration: 260 });
+    const categoriesChanged = renderCategorySummary(trend, sum(trend));
+    if (categoriesChanged && animate && !reducedMotion.matches) $('#category-summary').animate([{ opacity: .65 }, { opacity: 1 }], { duration: 260 });
   }
   if (scope !== "all") return;
-  $('#recent').innerHTML = transactionRows([...state.records].sort(descending).slice(0, 3));
-  $('#widget-streaks').innerHTML = dashboardStreaks(today);
-  $('#widget-savings').innerHTML = panelHeader('Savings goals', '<a class="text-link" data-link="savings" href="#savings">View goals</a>') +
+  updateMarkup($('#recent'), transactionRows([...state.records].sort(descending).slice(0, 3)));
+  updateMarkup($('#widget-streaks'), dashboardStreaks(today));
+  updateMarkup($('#widget-savings'), panelHeader('Savings goals', '<a class="text-link" data-link="savings" href="#savings">View goals</a>') +
     (state.goals.length ? `<ul class="widget-goals">${state.goals.slice(0, 3).map(goal => {
       const progress = goalProgress(goal, today);
       return `<li><div><div><strong>${escapeText(goal.name)}</strong><small>${monthLabel(goal.deadline)}</small></div><span>${amount(progress.saved)} / ${amount(goal.target)}</span></div>
         <div class="widget-goal-progress"><div class="budget-meter" role="meter" aria-label="${escapeText(goal.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.percentage}">
           <span style="width:${progress.percentage}%"></span></div><span>${progress.percentage}%</span></div></li>`;
-    }).join('')}</ul>` : '<p class="empty-state">Create a savings goal to see its progress here.</p>');
+    }).join('')}</ul>` : '<p class="empty-state">Create a savings goal to see its progress here.</p>'));
   const budget = $('#budget-summary');
   const oldWidth = budget.querySelector('.budget-meter span')?.style.width;
-  budget.innerHTML = budgetCard(today, false, true);
+  const budgetChanged = updateMarkup(budget, budgetCard(today, false, true));
   const meter = budget.querySelector('.budget-meter span');
-  if (animate && oldWidth && meter && !reducedMotion.matches) meter.animate([{ width: oldWidth }, { width: meter.style.width }], { duration: 340, easing: 'ease-out' });
+  if (budgetChanged && animate && oldWidth && meter && !reducedMotion.matches) meter.animate([{ width: oldWidth }, { width: meter.style.width }], { duration: 340, easing: 'ease-out' });
   money('remaining', budgetStats(today).remaining);
 }
 
@@ -317,8 +326,8 @@ function renderChart(records, today) {
   const bars = $('#chart-bars');
   bars.dataset.range = state.days;
   const axisNumber = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 2 });
-  $('#chart-axis').innerHTML = [1, 0.75, 0.5, 0.25, 0].map(ratio =>
-    `<span>₹${axisNumber.format(ceiling * ratio / 100)}</span>`).join('');
+  updateMarkup($('#chart-axis'), [1, 0.75, 0.5, 0.25, 0].map(ratio =>
+    `<span>₹${axisNumber.format(ceiling * ratio / 100)}</span>`).join(''));
   $('#trend-subhead').textContent = state.days === 7 ? 'Daily expenses' : state.days === 30 ? 'Expenses in 3-day groups' : 'Expenses in 7–8-day groups';
   if (!bars.children.length) {
     bars.innerHTML = Array.from({ length: 12 }, (_, index) => `<button type="button" class="chart-bar" data-bucket="${index}">
@@ -365,8 +374,7 @@ function renderCategorySummary(records, total) {
   const host = $('#category-summary');
   const totals = categoryTotals(records);
   if (!totals.length) {
-    host.innerHTML = '<p class="empty-state">Your spending categories will appear here as you add expenses.</p>';
-    return;
+    return updateMarkup(host, '<p class="empty-state">Your spending categories will appear here as you add expenses.</p>');
   }
   const labels = totals.map(category => `${category.label} ${Math.round(category.cents / total * 100)}%`).join(', ');
   const shades = ['#393939', '#666', '#919191', '#adadad', '#bebebe', '#d0d0d0', '#dedede'];
@@ -382,13 +390,12 @@ function renderCategorySummary(records, total) {
       <span class="category-percent">${Math.round(category.cents / total * 100)}%</span>
       <strong>${amount(category.cents)}</strong>
     </button>`).join('');
-  host.innerHTML = `<div class="category-breakdown">
+  return updateMarkup(host, `<div class="category-breakdown">
     <div class="category-ring" role="img" aria-label="${labels}" style="--segments:${segments.join(',')}">
       <div><strong>${amount(total)}</strong><span>${state.days} days</span></div>
     </div>
     <div class="category-list">${rows}<button type="button" class="text-link category-more" data-action="show-all-categories">View all categories</button></div>
-  </div>`;
-
+  </div>`);
 }
 
 function transactionRows(records, emptyMessage = 'No expenses yet.') {
