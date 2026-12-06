@@ -1,6 +1,6 @@
 import { icon } from './icons.js?v=18';
 import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=11';
-import { goalProgress, monthStart, personalExpenses, shiftMonth, streakDayStatus, streakStats } from './insights.js?v=11';
+import { goalProgress, monthStart, shiftMonth, spendingTimeline, streakStats } from './insights.js?v=21';
 
 export const featurePages = {
   streaks: { nav: 'No-spend streaks', shortNav: 'Streaks', title: 'No-spend streaks', icon: 'streak' },
@@ -47,21 +47,18 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
       selectedDay = selectedMonth === thisMonth ? today : selectedMonth < state.trackingStart ? state.trackingStart : selectedMonth;
     }
 
-    const records = personalExpenses(state.records);
-    const stats = streakStats(records, state.trackingStart, today);
+    const timeline = spendingTimeline(state.records, state.trackingStart, today);
+    const stats = streakStats(timeline);
     const reached = milestones.findLast(value => value <= stats.current && value > state.celebratedStreak);
     const celebrate = reached && commit({ celebratedStreak: reached });
     const upcoming = milestones.find(value => value > stats.current);
     const lastOfMonth = shiftDay(shiftMonth(selectedMonth, 1), -1);
-    const monthlyRecords = records.filter(record => record.day >= selectedMonth && record.day <= lastOfMonth);
-    const spending = new Map();
-    for (const record of monthlyRecords) spending.set(record.day, (spending.get(record.day) ?? 0) + record.cents);
     const leading = (fromDay(selectedMonth).getDay() + 6) % 7;
     const cells = Array.from({ length: fromDay(lastOfMonth).getDate() }, (_, index) => {
       const day = shiftDay(selectedMonth, index);
-      const status = streakDayStatus(day, state.trackingStart, today, spending.has(day));
+      const status = timeline.status(day);
       const label = {
-        untracked: 'Outside tracking dates', spent: `Spent ${amount(spending.get(day) ?? 0)}`,
+        untracked: 'Outside tracking dates', spent: `Spent ${amount(sum(timeline.expensesOn(day)))}`,
         pending: 'In progress', clear: 'No spending',
       }[status];
       return `<button type="button" class="calendar-day ${status}" data-action="streak-day" data-day="${day}"
@@ -72,7 +69,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
       ${button('', { action: 'streak-month', symbol: 'down', classes: 'icon-button previous', attributes: `data-step="-1" aria-label="Previous month" ${selectedMonth === firstMonth ? 'disabled' : ''}` })}
       ${button('', { action: 'streak-month', symbol: 'down', classes: 'icon-button next', attributes: `data-step="1" aria-label="Next month" ${selectedMonth === thisMonth ? 'disabled' : ''}` })}
     </div>`;
-    const dayRecords = monthlyRecords.filter(record => record.day === selectedDay);
+    const dayRecords = timeline.expensesOn(selectedDay);
     const daySummary = dayRecords.length ? amount(sum(dayRecords)) + ' spent'
       : selectedDay === today ? 'No expenses recorded yet today.' : 'No expenses recorded.';
     view.innerHTML = `<div class="feature-stack">

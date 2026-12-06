@@ -2,16 +2,16 @@ import supabaseConfig from './supabase-config.js?v=11';
 import { createCloud } from './cloud.js?v=16';
 import { icon } from './icons.js?v=18';
 import {
-  amount, categories, categoryFor, categoryTotals, chartBuckets, chartCeiling,
+  amount, categories, categoryFor, categoryTotals, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, isExpense, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
-} from './model.js?v=14';
+} from './model.js?v=21';
 import { playSound } from './sound.js?v=11';
-import { createFeatures, featurePages } from './features.js?v=18';
+import { createFeatures, featurePages } from './features.js?v=21';
 
 import { createRecurring, collectDue } from './recurring.js?v=11';
 import { createStatementImport } from './statement-import.js';
-import { goalProgress, personalExpenses, streakDayStatus, streakStats } from './insights.js?v=11';
+import { chartBuckets, goalProgress, spendingTimeline, streakStats } from './insights.js?v=21';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -145,7 +145,8 @@ function dateRange(start, end) {
 }
 
 function range(today = toDay(), days = state.days) {
-  return { today, start: shiftDay(today, 1 - days), priorStart: shiftDay(today, 1 - 2 * days) };
+  const first = shiftDay(today, 1 - days);
+  return { today, start: first < state.trackingStart ? state.trackingStart : first };
 }
 
 function renderShell(page) {
@@ -269,15 +270,14 @@ function placeRecentTransactions() {
 
 mobileOverview.addEventListener('change', placeRecentTransactions);
 
-function dashboardStreaks(today) {
-  const records = personalExpenses(state.records);
-  const streak = streakStats(records, state.trackingStart, today);
+function dashboardStreaks(timeline) {
+  const { today } = timeline;
+  const streak = streakStats(timeline);
   const start = shiftDay(today, -21 - ((fromDay(today).getDay() + 6) % 7));
-  const spent = new Set(during(records, start, today).map(record => record.day));
   const labels = { untracked: 'Outside tracking dates', spent: 'Spending recorded', pending: 'In progress', clear: 'No spending' };
   const days = Array.from({ length: 28 }, (_, index) => {
     const day = shiftDay(start, index);
-    const status = streakDayStatus(day, state.trackingStart, today, spent.has(day));
+    const status = timeline.status(day);
     return `<span role="img" class="streak-preview-day ${status}" aria-label="${dayLabel(day)}, ${labels[status]}"
       title="${dayLabel(day)} · ${labels[status]}" ${day === today ? 'aria-current="date"' : ''}></span>`;
   });
@@ -292,19 +292,19 @@ function dashboardStreaks(today) {
 
 function updateOverview(animate = false, scope = "all") {
   const today = toDay();
-  const spending = state.records.filter(isExpense);
+  const timeline = spendingTimeline(state.records, state.trackingStart, today);
   if (scope !== "days") {
-    const { start, priorStart } = range(today, state.totalDays);
-    const records = during(spending, start, today);
-    const todayRecords = during(records, today, today);
-    const total = sum(records);
-    const prior = sum(during(spending, priorStart, shiftDay(start, -1)));
+    const first = shiftDay(today, 1 - state.totalDays);
+    const { start, count, cents: total } = timeline.period(first, today);
+    const prior = timeline.period(shiftDay(first, -state.totalDays), shiftDay(first, -1)).cents;
+    const todayRecords = during(state.records, today, today).filter(isExpense);
+    const detail = count === state.totalDays ? `Last ${count} days` : `${count} tracked ${count === 1 ? 'day' : 'days'}`;
     money('total', total, { animate, decimals: true });
-    money('average', Math.round(total / state.totalDays), { animate });
+    money('average', count ? Math.round(total / count) : 0, { animate });
     money('today', sum(todayRecords), { animate });
-    $('#average-detail').textContent = `Last ${state.totalDays} days`;
+    $('#average-detail').textContent = detail;
     $('#widget-transaction-count').textContent = during(state.records, start, today).length.toLocaleString('en-IN');
-    $('#widget-count-detail').textContent = `Last ${state.totalDays} days`;
+    $('#widget-count-detail').textContent = detail;
     $('#today-detail').textContent = `${todayRecords.length} ${todayRecords.length === 1 ? 'expense' : 'expenses'}`;
 
     const difference = prior ? Math.round(100 * (total - prior) / prior) : 0;
@@ -322,14 +322,15 @@ function updateOverview(animate = false, scope = "all") {
     for (const option of control.children) option.setAttribute('aria-pressed', String(Number(option.dataset.days) === days));
   }
   if (scope !== "totalDays") {
-    const trend = during(spending, range(today).start, today);
-    renderChart(trend, today);
-    const categoriesChanged = renderCategorySummary(trend, sum(trend));
+    const period = timeline.period(shiftDay(today, 1 - state.days), today);
+    const trend = during(state.records, period.start, period.end).filter(isExpense);
+    renderChart(timeline);
+    const categoriesChanged = renderCategorySummary(trend, period.cents, period.count);
     if (categoriesChanged && animate && !reducedMotion.matches) $('#category-summary').animate([{ opacity: .65 }, { opacity: 1 }], { duration: 260 });
   }
   if (scope !== "all") return;
   updateMarkup($('#recent'), transactionRows([...state.records].sort(descending).slice(0, 3)));
-  updateMarkup($('#widget-streaks'), dashboardStreaks(today));
+  updateMarkup($('#widget-streaks'), dashboardStreaks(timeline));
   updateMarkup($('#widget-savings'), panelHeader('Savings goals', '<a class="text-link" data-link="savings" href="#savings">View goals</a>') +
     (state.goals.length ? `<ul class="widget-goals">${state.goals.slice(0, 3).map(goal => {
       const progress = goalProgress(goal, today);
@@ -345,8 +346,8 @@ function updateOverview(animate = false, scope = "all") {
   money('remaining', budgetStats(today).remaining);
 }
 
-function renderChart(records, today) {
-  const buckets = chartBuckets(records, today, state.days);
+function renderChart(timeline) {
+  const buckets = chartBuckets(timeline, state.days);
   const ceiling = chartCeiling(Math.max(...buckets.map(bucket => bucket.cents)));
   const bars = $('#chart-bars');
   bars.dataset.range = state.days;
@@ -395,7 +396,7 @@ function showBucket(bar) {
   tooltip.style.left = `${Math.max(half + 10, Math.min(center, panel.width - half - 10))}px`;
 }
 
-function renderCategorySummary(records, total) {
+function renderCategorySummary(records, total, days = state.days) {
   const host = $('#category-summary');
   const totals = categoryTotals(records);
   if (!totals.length) {
@@ -417,7 +418,7 @@ function renderCategorySummary(records, total) {
     </button>`).join('');
   return updateMarkup(host, `<div class="category-breakdown">
     <div class="category-ring" role="img" aria-label="${labels}" style="--segments:${segments.join(',')}">
-      <div><strong>${amount(total)}</strong><span>${state.days} days</span></div>
+      <div><strong>${amount(total)}</strong><span>${days} ${days === 1 ? 'day' : 'days'}</span></div>
     </div>
     <div class="category-list">${rows}<button type="button" class="text-link category-more" data-action="show-all-categories">View all categories</button></div>
   </div>`);

@@ -53,22 +53,6 @@ export function categoryTotals(records) {
     .sort((a, b) => b.cents - a.cents);
 }
 
-export function chartBuckets(records, today, days) {
-  const count = days === 7 ? 7 : days === 30 ? 10 : 12;
-  const first = shiftDay(today, 1 - days);
-  const totals = new Map();
-  for (const record of records) totals.set(record.day, (totals.get(record.day) ?? 0) + record.cents);
-  return Array.from({ length: count }, (_, index) => {
-    const offset = Math.floor(index * days / count);
-    const lastOffset = Math.floor((index + 1) * days / count) - 1;
-    const start = shiftDay(first, offset);
-    const end = shiftDay(first, lastOffset);
-    let cents = 0;
-    for (let i = offset; i <= lastOffset; i++) cents += totals.get(shiftDay(first, i)) ?? 0;
-    return { start, end, cents };
-  });
-}
-
 export function chartCeiling(value) {
   if (value <= 0) return 100000;
   const scale = 10 ** Math.floor(Math.log10(value / 4));

@@ -1,4 +1,4 @@
-import { during, fromDay, isExpense, shiftDay, sum, toDay } from './model.js?v=11';
+import { fromDay, isExpense, shiftDay, sum, toDay } from './model.js?v=11';
 
 const calendarOrdinal = day => {
   const [year, month, date] = day.split('-').map(Number);
@@ -7,7 +7,6 @@ const calendarOrdinal = day => {
 const daysBetween = (start, end) => calendarOrdinal(end) - calendarOrdinal(start);
 
 export const monthStart = day => day.slice(0, 7) + '-01';
-export const personalExpenses = records => records.filter(record => !record.sample && isExpense(record));
 
 export function shiftMonth(day, offset) {
   const date = fromDay(monthStart(day));
@@ -15,28 +14,72 @@ export function shiftMonth(day, offset) {
   return toDay(date);
 }
 
-export function streakDayStatus(day, trackingStart, today, spent) {
-  if (day < trackingStart || day > today) return 'untracked';
-  if (spent) return 'spent';
-  return day === today ? 'pending' : 'clear';
-}
-
-export function streakStats(records, trackingStart, today) {
-  const spendingDays = [...new Set(during(records, trackingStart, today).map(record => record.day))].sort();
-  const month = monthStart(today);
-  const firstOfCount = month > trackingStart ? month : trackingStart;
-  const completedThisMonth = Math.max(0, daysBetween(firstOfCount, today));
-  let previous = shiftDay(trackingStart, -1);
-  let longest = 0;
-
-  for (const day of spendingDays) {
-    longest = Math.max(longest, daysBetween(previous, day) - 1);
-    previous = day;
+export function spendingTimeline(records, trackingStart, today) {
+  const totals = new Map();
+  const personal = new Map();
+  for (const record of records) {
+    if (!isExpense(record) || record.day < trackingStart || record.day > today) continue;
+    totals.set(record.day, (totals.get(record.day) ?? 0) + record.cents);
+    // Sample expenses can illustrate spending, but do not affect personal streaks.
+    if (!record.sample) {
+      if (!personal.has(record.day)) personal.set(record.day, []);
+      personal.get(record.day).push(record);
+    }
   }
 
-  const current = Math.max(0, daysBetween(previous, shiftDay(today, -1)));
-  const spentThisMonth = spendingDays.filter(day => day >= month && day < today).length;
-  return { current, longest: Math.max(longest, current), thisMonth: completedThisMonth - spentThisMonth };
+  function period(from, to) {
+    const start = from < trackingStart ? trackingStart : from;
+    const end = to > today ? today : to;
+    const count = Math.max(0, daysBetween(start, end) + 1);
+    let cents = 0;
+    for (let day = start; day <= end; day = shiftDay(day, 1)) cents += totals.get(day) ?? 0;
+    return { start, end, count, cents };
+  }
+
+  function status(day) {
+    if (day < trackingStart || day > today) return 'untracked';
+    if (personal.has(day)) return 'spent';
+    return day === today ? 'pending' : 'clear';
+  }
+
+  return {
+    trackingStart, today, period, status,
+    expensesOn: day => personal.get(day) ?? [],
+    spendingDays: () => [...personal.keys()].sort(),
+  };
+}
+
+export function chartBuckets(timeline, days) {
+  const count = days === 7 ? 7 : days === 30 ? 10 : 12;
+  const first = shiftDay(timeline.today, 1 - days);
+  return Array.from({ length: count }, (_, index) => {
+    const start = shiftDay(first, Math.floor(index * days / count));
+    const end = shiftDay(first, Math.floor((index + 1) * days / count) - 1);
+    return timeline.period(start, end);
+  }).filter(bucket => bucket.count);
+}
+
+export function streakStats(timeline) {
+  const { trackingStart, today } = timeline;
+  const month = monthStart(today);
+  const firstOfCount = month < trackingStart ? trackingStart : month;
+  let previous = shiftDay(trackingStart, -1);
+  let longest = 0;
+  let spentDays = 0;
+  let spentThisMonth = 0;
+  for (const day of timeline.spendingDays()) {
+    longest = Math.max(longest, daysBetween(previous, day) - 1);
+    previous = day;
+    if (day === today) continue;
+    spentDays++;
+    if (day >= month) spentThisMonth++;
+  }
+  const current = Math.max(0, daysBetween(previous, today) - 1);
+  return {
+    current, longest: Math.max(longest, current),
+    thisMonth: Math.max(0, daysBetween(firstOfCount, today) - spentThisMonth),
+    total: Math.max(0, daysBetween(trackingStart, today) - spentDays),
+  };
 }
 
 const monthNumber = day => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7));
