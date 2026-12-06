@@ -1,5 +1,5 @@
-import { amount, categories, dayLabel, isDay, toDay } from './model.js?v=11';
-import { bankAmount, describeBankRow, readBankPdf, statementKey } from './bank-statement.js';
+import { amount, categories, dayLabel, isDay, toDay } from './model.js?v=23';
+import { bankAmount, describeBankRow, readBankPdf, statementKey } from './bank-statement.js?v=23';
 
 export function createStatementImport({ button, modalHead, escapeText, getRecords, importRecords, audio, notify }) {
   const dialog = document.querySelector('#statement-dialog');
@@ -72,6 +72,7 @@ export function createStatementImport({ button, modalHead, escapeText, getRecord
       <p class="feature-note">${preview.length} transactions across ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}.
         ${skipped || balanceMismatches ? 'Some rows or balances could not be verified. Review the amounts against your PDF.' : 'Running balances match.'}</p>
       <p class="feature-note">Open any row to make corrections. Excluded rows are left out of the import.</p>
+      <p class="feature-note">Statement amounts are saved in INR.</p>
       <form id="statement-review" novalidate>
         <div class="statement-rows">${preview.map((row, index) => `<div class="statement-row" data-statement-row="${index}">
           <input type="checkbox" data-statement-field="include" aria-label="Include transaction ${index + 1}" ${row.include ? 'checked' : ''} ${row.duplicate || row.direction === 'transfer' ? 'disabled' : ''}>
@@ -87,7 +88,7 @@ export function createStatementImport({ button, modalHead, escapeText, getRecord
               <label class="detail-field">Merchant<input data-statement-field="merchant" maxlength="80" value="${escapeText(row.merchant)}"></label>
               <label class="detail-field">Reference number<input data-statement-field="reference" maxlength="100" value="${escapeText(row.reference)}"></label>
               <label class="detail-field statement-narration">Narration<textarea data-statement-field="narration" rows="3">${escapeText(row.narration)}</textarea></label>
-              <p class="statement-narration feature-note">Closing balance ${amount(row.closingBalance, true)}</p>
+              <p class="statement-narration feature-note">Closing balance ${amount(row.closingBalance, true, 'INR')}</p>
             </div>
           </details>
         </div>`).join('')}</div>
@@ -110,7 +111,7 @@ export function createStatementImport({ button, modalHead, escapeText, getRecord
       categories.find(item => item.id === row.category)?.label, row.duplicate ? 'Already imported' : ''].filter(Boolean).join(' · ');
     heading.replaceChildren(merchant, note);
     const multiplier = row.direction === 'withdrawal' || (row.direction === 'transfer' && row.withdrawal) ? -1 : 1;
-    element.querySelector('.statement-amount').textContent = row.cents > 0 ? amount(row.cents * multiplier, true) : 'Invalid amount';
+    element.querySelector('.statement-amount').textContent = row.cents > 0 ? amount(row.cents * multiplier, true, 'INR') : 'Invalid amount';
     const include = element.querySelector('[data-statement-field="include"]');
     include.disabled = row.duplicate || row.direction === 'transfer';
     include.checked = row.include;
@@ -164,7 +165,7 @@ export function createStatementImport({ button, modalHead, escapeText, getRecord
     event.submitter.disabled = true;
     try {
       const added = await importRecords(selected.map((row, index) => ({
-        id: crypto.randomUUID(), day: row.day, cents: row.cents, category: row.category, merchant: row.merchant,
+        id: crypto.randomUUID(), day: row.day, cents: row.cents, currency: 'INR', category: row.category, merchant: row.merchant,
         note: row.narration, reference: row.reference, closingBalance: row.closingBalance, direction: row.direction,
         withdrawal: row.direction === 'withdrawal' ? row.cents : 0, deposit: row.direction === 'deposit' ? row.cents : 0,
         statementKey: row.key, createdAt: Date.now() + index,

@@ -1,4 +1,5 @@
-import { amount, categories, categoryFor, dayLabel, fromDay, isDay, parseAmount, shiftDay, toDay } from './model.js?v=11';
+import { convertedRecord, currencySymbol, displayCurrency, recordAmount, sourceCurrency } from './currency.js?v=23';
+import { amount, categories, categoryFor, dayLabel, fromDay, isDay, parseAmount, shiftDay, toDay } from './model.js?v=23';
 import { icon } from './icons.js?v=11';
 
 const units = { day: 'days', week: 'weeks', month: 'months', year: 'years' };
@@ -46,7 +47,7 @@ export function collectDue(state, today) {
     let index = item.index;
     for (let day = dueDate(item, index); day <= today; day = dueDate(item, ++index)) {
       const id = `recurring:${item.id}:${day}`;
-      if (!ids.has(id)) added.push({ id, day, cents: item.cents, category: item.category, merchant: item.name, note: item.name, createdAt: Date.now() });
+      if (!ids.has(id)) added.push({ id, day, cents: item.cents, currency: sourceCurrency(item), category: item.category, merchant: item.name, note: item.name, createdAt: Date.now() });
     }
     changed = true;
     return { ...item, index };
@@ -57,7 +58,7 @@ export function collectDue(state, today) {
 const cycle = item => item.every === 1
   ? { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' }[item.unit]
   : `Every ${item.every} ${units[item.unit]}`;
-const annual = item => item.cents * yearlyCycles[item.unit] / item.every;
+const annual = item => convertedRecord(item) * yearlyCycles[item.unit] / item.every;
 
 export function createRecurring({ view, getState, commit, button, panelHeader, modalHead, escapeText, tile, audio, notify, refresh }) {
   const dialog = document.querySelector('#recurring-dialog');
@@ -72,7 +73,7 @@ export function createRecurring({ view, getState, commit, button, panelHeader, m
         ${tile(categoryFor(item.category))}
         <span class="transaction-info"><strong>${escapeText(item.name)}</strong>
           <span>${cycle(item)} · Next: ${dayLabel(item.next)}</span></span>
-        <strong class="transaction-amount">${amount(-item.cents)}</strong>
+        <strong class="transaction-amount">${recordAmount(item, -1)}</strong>
       </button></li>`).join('')}</ul>`;
   }
 
@@ -82,8 +83,8 @@ export function createRecurring({ view, getState, commit, button, panelHeader, m
     view.innerHTML = `<div class="feature-stack">
       <div class="feature-toolbar"><p class="feature-note">Manage subscriptions, memberships, and bills.</p>${button('Add recurring expense', { action: 'recurring-new', symbol: 'plus', style: 'primary' })}</div>
       <div class="split recurring-totals">
-        <section class="panel">${panelHeader('Estimated monthly cost')}<p class="recurring-total">${amount(Math.round(yearly / 12))}</p></section>
-        <section class="panel">${panelHeader('Estimated yearly cost')}<p class="recurring-total">${amount(Math.round(yearly))}</p></section>
+        <section class="panel">${panelHeader('Estimated monthly cost')}<p class="recurring-total">${amount(yearly / 12)}</p></section>
+        <section class="panel">${panelHeader('Estimated yearly cost')}<p class="recurring-total">${amount(yearly)}</p></section>
       </div>
       <section class="panel">${panelHeader('Upcoming payments')}${active.length ? rows(active) : '<p class="empty-state">Upcoming payments will appear here.</p>'}</section>
       ${items().length ? `<section class="panel">${panelHeader('Billing schedules')}
@@ -105,12 +106,13 @@ export function createRecurring({ view, getState, commit, button, panelHeader, m
   }
 
   function open(item) {
+    const currency = item ? sourceCurrency(item) : displayCurrency();
     const next = item ? dueDate(item, indexOnOrAfter(item, toDay())) : toDay();
     dialog.innerHTML = `${modalHead('recurring-title', item ? 'Edit recurring expense' : 'Add recurring expense')}
-      <form id="recurring-form" class="recurring-form" data-id="${escapeText(item?.id)}">
+      <form id="recurring-form" class="recurring-form" data-id="${escapeText(item?.id)}" data-currency="${currency ?? ''}">
         <label class="detail-field">Name<input name="name" required maxlength="80" value="${escapeText(item?.name)}" placeholder="e.g. Internet bill"></label>
         <div class="recurring-fields">
-          <label class="detail-field">Amount (₹)<input name="amount" required inputmode="decimal" value="${item ? item.cents / 100 : ''}"></label>
+          <label class="detail-field">Amount (${currency ? escapeText(currencySymbol(currency)) : 'currency unverified'})<input name="amount" required inputmode="decimal" value="${item ? item.cents / 100 : ''}"></label>
           <label class="detail-field">Type<select name="kind">${kinds.map(kind => `<option ${item?.kind === kind ? 'selected' : ''}>${kind}</option>`).join('')}</select></label>
           <label class="detail-field">Category<select name="category">${categories.map(category => `<option value="${category.id}" ${category.id === (item?.category ?? 'bills') ? 'selected' : ''}>${category.label}</option>`).join('')}</select></label>
           <label class="detail-field">Next payment<input name="anchor" type="date" min="${toDay()}" required value="${next}"></label>
@@ -132,11 +134,12 @@ export function createRecurring({ view, getState, commit, button, panelHeader, m
     event.preventDefault();
     const form = event.target;
     const fields = form.elements;
+    const currency = form.dataset.currency || null;
     const value = name => fields.namedItem(name).value;
     const name = value('name').trim();
     const cents = parseAmount(value('amount').trim());
     if (!name || !cents) {
-      form.querySelector('.form-error').textContent = 'Enter a name and an amount greater than ₹0.';
+      form.querySelector('.form-error').textContent = `Enter a name and an amount greater than ${currency ? amount(0, false, currency) : '0'}.`;
       return;
     }
     const old = items().find(item => item.id === form.dataset.id);
@@ -148,7 +151,7 @@ export function createRecurring({ view, getState, commit, button, panelHeader, m
     const auto = fields.namedItem('auto').checked;
     const keepSchedule = old && old.every === every && old.unit === unit && anchor === fields.namedItem('anchor').dataset.previous && old.auto === auto;
     const item = {
-      id: old?.id ?? crypto.randomUUID(), name, cents, every, unit, auto, kind: value('kind'),
+      id: old?.id ?? crypto.randomUUID(), name, cents, currency, every, unit, auto, kind: value('kind'),
       category: value('category'), status: old?.status ?? 'active',
       anchor: keepSchedule ? old.anchor : anchor, index: keepSchedule ? old.index : 0,
     };

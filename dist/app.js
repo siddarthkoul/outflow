@@ -1,17 +1,21 @@
 import supabaseConfig from './supabase-config.js?v=11';
-import { createCloud } from './cloud.js?v=16';
+import { createCloud } from './cloud.js?v=23';
+import { availableCurrencies, compactAmount, convert, currencySymbol, displayCurrency, exchangeRates,
+  recordAmount, setCurrency, sourceCurrency, validCurrency } from './currency.js?v=23';
+import { inferredLegacyAmounts, legacyAmounts, tagLegacyAmounts } from './currency-migration.js?v=23';
+import { rateRefreshMs } from './rates.js?v=23';
 import { icon } from './icons.js?v=18';
 import {
   amount, categories, categoryFor, categoryTotals, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, isExpense, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
-} from './model.js?v=21';
+} from './model.js?v=23';
 import { playSound } from './sound.js?v=11';
-import { createFeatures, featurePages } from './features.js?v=21';
+import { createFeatures, featurePages } from './features.js?v=23';
 
-import { createRecurring, collectDue } from './recurring.js?v=11';
-import { createStatementImport } from './statement-import.js';
-import { chartBuckets, goalProgress, spendingTimeline, streakStats } from './insights.js?v=21';
+import { createRecurring, collectDue } from './recurring.js?v=23';
+import { createStatementImport } from './statement-import.js?v=23';
+import { chartBuckets, goalProgress, spendingTimeline, streakStats } from './insights.js?v=23';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -94,9 +98,9 @@ function money(slug, value, options = {}) {
   const next = { current: previous?.current ?? value, frame: 0 };
   moneyAnimation.set(el, next);
   const final = amount(value, decimals);
-  el.setAttribute('aria-label', final);
+  el.setAttribute('aria-label', Number.isFinite(value) ? final : 'Conversion unavailable');
   if (slug === 'total') el.classList.toggle('long-amount', final.length > 10);
-  if (!animate || !previous || reducedMotion.matches || previous.current === value) {
+  if (!animate || !previous || reducedMotion.matches || !Number.isFinite(value) || !Number.isFinite(previous.current) || previous.current === value) {
     next.current = value;
     if (el.textContent !== final) el.textContent = final;
     return;
@@ -106,8 +110,8 @@ function money(slug, value, options = {}) {
   const initial = previous.current;
   function draw(now) {
     const progress = Math.min(1, (now - start) / 430);
-    next.current = Math.round(initial + (value - initial) * (1 - (1 - progress) ** 3));
-    el.textContent = amount(decimals || value % 100 !== 0 ? next.current : Math.round(next.current / 100) * 100, decimals);
+    next.current = initial + (value - initial) * (1 - (1 - progress) ** 3);
+    el.textContent = amount(next.current, decimals);
     if (progress < 1 && el.isConnected) next.frame = requestAnimationFrame(draw);
     else el.textContent = final;
   }
@@ -131,6 +135,180 @@ function applyAppearance(preference = state.appearance ?? 'light') {
 
 systemAppearance.addEventListener('change', () => {
   if (document.documentElement.dataset.appearance === 'system') applyAppearance('system');
+});
+
+const currencyPicker = $('#currency-picker');
+const currencySearch = $('#currency-search');
+let currencyChoices;
+let currencyAnchor;
+const legacyDialog = $('#currency-legacy');
+
+function budgetCurrency() {
+  return state.sampleBudget ? 'INR' : state.budget ? state.budgetCurrency : displayCurrency();
+}
+
+function prepareLegacyCurrency() {
+  // The original INR-only app had no denomination preference. The old picker
+  // could relabel an account, so an explicit preference makes untagged data ambiguous.
+  const inferred = inferredLegacyAmounts(state);
+  if (inferred) commit(inferred);
+}
+
+function renderRateNote() {
+  const currency = displayCurrency();
+  const rate = exchangeRates.quote(currency === 'INR' ? 'USD' : currency);
+  const status = exchangeRates.status();
+  const cached = status.unavailable || status.stale || (rate && rate.fetchedAt < status.refreshedAt);
+  const stamp = rate?.fetchedAt ?? status.refreshedAt;
+  const dateTime = stamp && new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(stamp);
+  const latest = rate ? `1 INR ≈ ${new Intl.NumberFormat(undefined, { maximumSignificantDigits: 7 }).format(rate.rate)} ${rate.quote} · Rate date ${rate.date}`
+    : currency === 'INR' ? 'INR is the reference currency.' : 'No rate available for ' + currency + '.';
+  $('#currency-rate').textContent = latest + (dateTime ? ` ${cached ? 'Cached' : 'Updated'} ${dateTime}.` :
+    status.unavailable ? ' Exchange rates are unavailable.' : ' Fetching exchange rates…');
+  const pending = legacyAmounts(state).length;
+  const review = $('#currency-review');
+  review.hidden = !pending;
+  review.textContent = `Verify original currency (${pending})`;
+}
+
+async function refreshRates(force = false) {
+  const updated = await exchangeRates.refresh(force);
+  if (activeKey && renderedPage && !document.body.classList.contains('cloud-auth-required') && updated) refreshPage(false);
+  if (currencyPicker.matches(':popover-open')) {
+    renderRateNote();
+    if (updated) renderCurrencyOptions();
+  }
+}
+
+function openLegacyReview() {
+  const pending = legacyAmounts(state);
+  if (!pending.length) return;
+  currencyPicker.hidePopover();
+  const choices = availableCurrencies();
+  const number = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
+  legacyDialog.innerHTML = `${modalHead('currency-legacy-title', 'Verify original currency')}
+    <p class="feature-note">Select only amounts originally entered in the same currency. You can review a different group afterward. Amounts stay the same.</p>
+    <form id="currency-legacy-form">
+      <label class="detail-field">Original currency
+        <select name="currency" required><option value="">Choose a currency</option>
+          ${choices.map(({ code, name }) => `<option value="${code}">${code} · ${escapeText(name)}</option>`).join('')}
+        </select></label>
+      <label class="check-field"><input type="checkbox" id="currency-legacy-all"> Select all unverified amounts</label>
+      <div class="currency-legacy-list">${pending.map(item => `
+        <label class="currency-legacy-row"><input type="checkbox" name="item" value="${escapeText(item.key)}">
+          <span>${escapeText(item.label)}${item.date ? `<small>${dayLabel(item.date)}</small>` : ''}</span>
+          <strong>${number.format(item.cents / 100)}</strong>
+        </label>`).join('')}</div>
+      <p class="form-error" role="alert"></p>
+      ${button('Verify selected amounts', { type: 'submit', style: 'primary' })}
+    </form>`;
+  legacyDialog.showModal();
+}
+
+legacyDialog.addEventListener('change', event => {
+  if (event.target.id !== 'currency-legacy-all') return;
+  for (const field of legacyDialog.querySelectorAll('[name="item"]')) field.checked = event.target.checked;
+});
+
+legacyDialog.addEventListener('submit', event => {
+  event.preventDefault();
+  const fields = new FormData(event.target);
+  const code = fields.get('currency');
+  const keys = new Set(fields.getAll('item'));
+  const selected = new Set(legacyAmounts(state).filter(item => keys.has(item.key)).map(item => item.key));
+  if (!selected.size || !validCurrency(code)) {
+    legacyDialog.querySelector('[role="alert"]').textContent = 'Choose a currency and select at least one unverified amount.';
+    return;
+  }
+  if (!commit(tagLegacyAmounts(state, code, selected))) return;
+  legacyDialog.close();
+  refreshPage();
+  currencyAnchor?.focus({ preventScroll: true });
+  notify('Original currencies verified');
+});
+
+function applyCurrency() {
+  setCurrency(state.currency);
+  const symbol = currencySymbol();
+  const labelText = `Display currency: ${state.currency ?? 'INR'}`;
+  if (currencyPicker.matches(':popover-open') && currencyAnchor?.getAttribute('aria-label') !== labelText) {
+    currencyPicker.hidePopover();
+  }
+  for (const control of document.querySelectorAll('[data-action="currency-open"]')) {
+    control.firstElementChild.textContent = symbol;
+    control.setAttribute('aria-label', labelText);
+    control.title = labelText;
+    control.classList.toggle('currency-code', symbol.length > 2);
+  }
+
+}
+
+function renderCurrencyOptions() {
+  const query = currencySearch.value.trim().toLowerCase();
+  const current = state.currency ?? 'INR';
+  const matches = currencyChoices.filter(({ code, name, symbol }) =>
+    `${code} ${name} ${symbol}`.toLowerCase().includes(query));
+  const options = $('#currency-options');
+  options.innerHTML = matches.map(({ code, name, symbol }) => `
+    <button type="button" class="currency-option" data-action="currency-select" data-code="${code}" aria-pressed="${code === current}" ${code !== 'INR' && code !== current && !exchangeRates.quote(code) ? 'disabled' : ''}>
+      <span class="currency-symbol">${escapeText(symbol)}</span>
+      <span class="currency-name">${escapeText(name)} <small>${code}</small></span>
+      ${code === current ? icon('check', 16) : ''}
+    </button>`).join('') || '<p class="empty-state" role="status">No matching currencies.</p>';
+  options.scrollTop = 0;
+}
+
+function openCurrencyPicker(control) {
+  if (currencyPicker.matches(':popover-open')) {
+    currencyPicker.hidePopover();
+    return;
+  }
+  currencyChoices ??= availableCurrencies();
+  if (currencyAnchor) currencyAnchor.setAttribute('aria-expanded', 'false');
+  currencyAnchor = control;
+  currencySearch.value = '';
+  renderRateNote();
+  renderCurrencyOptions();
+  positionCurrencyPicker();
+  currencyPicker.showPopover();
+  void refreshRates();
+  control.setAttribute('aria-expanded', 'true');
+  if (!matchMedia('(pointer: coarse)').matches || control.matches(':focus-visible')) {
+    currencySearch.focus({ preventScroll: true });
+  }
+}
+
+function positionCurrencyPicker() {
+  const rect = currencyAnchor.getBoundingClientRect();
+  const viewport = document.documentElement.clientWidth;
+  const width = Math.min(320, viewport - 24);
+  const left = Math.max(12, Math.min(rect.right - width, viewport - width - 12));
+  currencyPicker.style.setProperty('--currency-left', left + 'px');
+  currencyPicker.style.setProperty('--currency-top', Math.max(12, rect.bottom + 8) + 'px');
+}
+
+function saveCurrency(code) {
+  if (!validCurrency(code) || (code !== displayCurrency() && code !== 'INR' && !exchangeRates.quote(code))) return;
+  if ((state.currency ?? 'INR') !== code && !commit({ currency: code })) return;
+  currencyPicker.hidePopover();
+  refreshPage(false);
+  currencyAnchor?.focus({ preventScroll: true });
+}
+
+currencySearch.addEventListener('input', renderCurrencyOptions);
+currencyPicker.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  currencyPicker.hidePopover();
+  currencyAnchor?.focus({ preventScroll: true });
+});
+currencyPicker.addEventListener('toggle', () => {
+  if (!currencyPicker.matches(':popover-open')) currencyAnchor?.setAttribute('aria-expanded', 'false');
+});
+window.addEventListener('resize', () => {
+  if (!currencyPicker.matches(':popover-open')) return;
+  if (currencyAnchor?.getClientRects().length) positionCurrencyPicker();
+  else currencyPicker.hidePopover();
 });
 
 function dateRange(start, end) {
@@ -167,15 +345,20 @@ function renderShell(page) {
       <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 15.9A9 9 0 0 1 8.1 3.2 9.1 9.1 0 1 0 20.8 15.9Z"/></svg>
     </span><span class="theme-sun">${icon('sun', 18)}</span></span>
   </button>`;
-  $('#mobile-tools').innerHTML = themeButton + toolsButton + button('', {
+  const currencyButton = button(escapeText(currencySymbol()), {
+    action: 'currency-open', classes: 'theme-toggle currency-toggle',
+    attributes: 'aria-haspopup="dialog" aria-controls="currency-picker" aria-expanded="false"',
+  });
+  $('#mobile-tools').innerHTML = themeButton + currencyButton + toolsButton + button('', {
     action: 'settings', symbol: 'settings', classes: 'icon-button', attributes: 'aria-label="Settings" title="Settings"',
   });
   $('#rail-settings').innerHTML = button('Settings', { action: 'settings', symbol: 'settings', style: 'quiet' });
   $('#page-title').textContent = pages[page].title;
   document.title = `${pages[page].title} · OUTFLOW`;
-  $('#page-actions').innerHTML = '<div class="desktop-tools">' + themeButton + toolsButton + '</div>' + button('Add expense', {
+  $('#page-actions').innerHTML = '<div class="desktop-tools">' + themeButton + currencyButton + toolsButton + '</div>' + button('Add expense', {
     action: 'add', symbol: 'plus', style: 'primary', classes: 'head-add', attributes: 'title="Add expense (N)"',
   });
+  applyCurrency();
   renderMeta(page);
 }
 
@@ -300,7 +483,7 @@ function updateOverview(animate = false, scope = "all") {
     const todayRecords = during(state.records, today, today).filter(isExpense);
     const detail = count === state.totalDays ? `Last ${count} days` : `${count} tracked ${count === 1 ? 'day' : 'days'}`;
     money('total', total, { animate, decimals: true });
-    money('average', count ? Math.round(total / count) : 0, { animate });
+    money('average', count ? total / count : 0, { animate });
     money('today', sum(todayRecords), { animate });
     $('#average-detail').textContent = detail;
     $('#widget-transaction-count').textContent = during(state.records, start, today).length.toLocaleString('en-IN');
@@ -308,7 +491,9 @@ function updateOverview(animate = false, scope = "all") {
     $('#today-detail').textContent = `${todayRecords.length} ${todayRecords.length === 1 ? 'expense' : 'expenses'}`;
 
     const difference = prior ? Math.round(100 * (total - prior) / prior) : 0;
-    updateMarkup($('#spend-comparison'), prior || !total
+    updateMarkup($('#spend-comparison'), !Number.isFinite(total) || !Number.isFinite(prior)
+      ? '<span>Check the currency picker for unverified amounts or missing rates.</span>'
+      : prior || !total
       ? `<span class="change-chip">${difference ? `<span class="change-direction ${difference > 0 ? 'up' : ''}">${icon('down', 15)}</span>${difference > 0 ? '+' : '−'}${Math.abs(difference)}%` : 'No change'}</span>
         <span>vs. previous ${state.totalDays} days</span>`
       : `<span class="change-chip">No prior spending</span><span>Previous ${state.totalDays} days</span>`);
@@ -334,9 +519,9 @@ function updateOverview(animate = false, scope = "all") {
   updateMarkup($('#widget-savings'), panelHeader('Savings goals', '<a class="text-link" data-link="savings" href="#savings">View goals</a>') +
     (state.goals.length ? `<ul class="widget-goals">${state.goals.slice(0, 3).map(goal => {
       const progress = goalProgress(goal, today);
-      return `<li><div><div><strong>${escapeText(goal.name)}</strong><small>${monthLabel(goal.deadline)}</small></div><span>${amount(progress.saved)} / ${amount(goal.target)}</span></div>
-        <div class="widget-goal-progress"><div class="budget-meter" role="meter" aria-label="${escapeText(goal.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.percentage}">
-          <span style="width:${progress.percentage}%"></span></div><span>${progress.percentage}%</span></div></li>`;
+      return `<li><div><div><strong>${escapeText(goal.name)}</strong><small>${monthLabel(goal.deadline)}</small></div><span>${amount(progress.saved)} / ${amount(progress.target)}</span></div>
+        <div class="widget-goal-progress"><div class="budget-meter" role="meter" aria-label="${escapeText(goal.name)}" aria-valuemin="0" aria-valuemax="100" ${progress.percentage === null ? 'aria-valuetext="Conversion unavailable"' : `aria-valuenow="${progress.percentage}"`}>
+          <span style="width:${progress.percentage ?? 0}%"></span></div><span>${progress.percentage === null ? '—' : progress.percentage + '%'}</span></div></li>`;
     }).join('')}</ul>` : '<p class="empty-state">Create a savings goal to see its progress here.</p>'));
   const budget = $('#budget-summary');
   const oldWidth = budget.querySelector('.budget-meter span')?.style.width;
@@ -348,12 +533,11 @@ function updateOverview(animate = false, scope = "all") {
 
 function renderChart(timeline) {
   const buckets = chartBuckets(timeline, state.days);
-  const ceiling = chartCeiling(Math.max(...buckets.map(bucket => bucket.cents)));
+  const ceiling = chartCeiling(Math.max(0, ...buckets.map(bucket => bucket.cents).filter(Number.isFinite)));
   const bars = $('#chart-bars');
   bars.dataset.range = state.days;
-  const axisNumber = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 2 });
   updateMarkup($('#chart-axis'), [1, 0.75, 0.5, 0.25, 0].map(ratio =>
-    `<span>₹${axisNumber.format(ceiling * ratio / 100)}</span>`).join(''));
+    `<span>${compactAmount(ceiling * ratio)}</span>`).join(''));
   $('#trend-subhead').textContent = state.days === 7 ? 'Daily expenses' : state.days === 30 ? 'Expenses in 3-day groups' : 'Expenses in 7–8-day groups';
   if (!bars.children.length) {
     bars.innerHTML = Array.from({ length: 12 }, (_, index) => `<button type="button" class="chart-bar" data-bucket="${index}">
@@ -373,10 +557,10 @@ function renderChart(timeline) {
       : latest ? dayLabel(bucket.end) : dayLabel(bucket.start);
     bar.classList.toggle('latest', latest);
     bar.dataset.label = label;
-    bar.dataset.amount = amount(bucket.cents);
+    bar.dataset.amount = Number.isFinite(bucket.cents) ? amount(bucket.cents) : 'Conversion unavailable';
     bar.setAttribute('aria-label', `${label}, ${bar.dataset.amount}`);
     bar.setAttribute('aria-pressed', String(latest));
-    bar.style.setProperty('--height', 100 * bucket.cents / ceiling + '%');
+    bar.style.setProperty('--height', 100 * (Number.isFinite(bucket.cents) ? bucket.cents : 0) / ceiling + '%');
     const tick = bar.lastElementChild;
     tick.textContent = short;
     tick.classList.toggle('mobile-tick', index === 0 || latest || index % 3 === 0);
@@ -399,6 +583,7 @@ function showBucket(bar) {
 function renderCategorySummary(records, total, days = state.days) {
   const host = $('#category-summary');
   const totals = categoryTotals(records);
+  if (!Number.isFinite(total)) return updateMarkup(host, '<p class="empty-state">Some amounts need a currency or exchange rate.</p>');
   if (!totals.length) {
     return updateMarkup(host, '<p class="empty-state">Your spending categories will appear here as you add expenses.</p>');
   }
@@ -435,7 +620,7 @@ function transactionRows(records, emptyMessage = 'No expenses yet.') {
     return `<li><button class="transaction" type="button" data-action="edit" data-id="${escapeText(record.id)}">
       ${tile(category)}<span class="transaction-info"><strong>${note}</strong>
       <span>${deposit ? 'Deposit' : category.label} <span aria-hidden="true">·</span> ${label}</span></span>
-      <strong class="transaction-amount">${deposit ? '+' + amount(record.cents) : amount(-record.cents)}</strong>
+      <strong class="transaction-amount">${deposit ? '+' + recordAmount(record) : recordAmount(record, -1)}</strong>
     </button></li>`;
   }).join('')}</ul>`;
 }
@@ -471,8 +656,9 @@ function updateLedger() {
   const query = activity.query.trim().toLocaleLowerCase();
   if (query) records = records.filter(record => `${record.note ?? ''} ${record.merchant ?? ''} ${record.reference ?? ''} ${categoryFor(record.category).label}`.toLocaleLowerCase().includes(query));
   const spending = records.filter(isExpense);
-  const deposited = sum(records.filter(record => record.direction === 'deposit'));
-  $('#ledger-status').textContent = `${records.length} ${records.length === 1 ? 'transaction' : 'transactions'} · ${amount(sum(spending))} spent${deposited ? ` · ${amount(deposited)} deposited` : ''}`;
+  const deposits = records.filter(record => record.direction === 'deposit');
+  const deposited = sum(deposits);
+  $('#ledger-status').textContent = `${records.length} ${records.length === 1 ? 'transaction' : 'transactions'} · ${amount(sum(spending))} spent${deposits.length ? ` · ${amount(deposited)} deposited` : ''}`;
   $('#ledger-results').innerHTML = transactionRows([...records].sort(descending),
     state.records.length ? 'No expenses match these filters.' : 'Add an expense to start your transaction history.');
 }
@@ -481,11 +667,12 @@ function budgetStats(today) {
   const start = `${today.slice(0, 7)}-01`;
   const records = during(state.records.filter(isExpense), start, today);
   const spent = sum(records);
-  return { records, spent, remaining: (state.budget ?? 0) - spent };
+  const budget = convert(state.budget ?? 0, budgetCurrency());
+  return { records, spent, budget, remaining: budget - spent };
 }
 
 function budgetCard(today, full = false, compact = false) {
-  const { spent, remaining } = budgetStats(today);
+  const { spent, remaining, budget } = budgetStats(today);
   const title = full ? 'Budget remaining' : 'Remaining budget';
   const controls = state.budget
     ? button('', { symbol: 'edit', action: 'budget-edit', classes: 'icon-button', attributes: 'aria-label="Edit monthly budget" title="Edit monthly budget"' })
@@ -493,16 +680,17 @@ function budgetCard(today, full = false, compact = false) {
   if (!state.budget) return `${panelHeader(title)}<p class="empty-state">Set a monthly limit to see what’s left to spend.</p>
     ${button('Set budget', { symbol: 'plus', action: 'budget-edit', style: 'emphasis' })}`;
 
-  const used = spent / state.budget;
+  const used = spent / budget;
+  const usage = Number.isFinite(used) ? Math.min(100, used * 100) : 0;
   const figure = `<div class="budget-figure${remaining < 0 ? ' over' : ''}"><strong data-money="remaining"></strong>
-    <span>${remaining < 0 ? 'over budget' : `of ${amount(state.budget)}`}</span></div>`;
+    <span>${remaining < 0 ? 'over budget' : `of ${amount(budget)}`}</span></div>`;
   const heading = compact
     ? `<div class="widget-budget-head"><span class="stat-icon">${icon('budget', 23)}</span><div><h2>${title}</h2>${figure}</div>${controls}</div>`
     : panelHeader(title, controls) + figure;
   return `${heading}
     <div class="budget-meter" role="meter" aria-label="Monthly budget used" aria-valuemin="0" aria-valuemax="100"
-      aria-valuenow="${Math.min(100, Math.round(used * 100))}" aria-valuetext="${Math.round(used * 100)}% used">
-      <span class="${used > 1 ? 'over' : ''}" style="width:${Math.min(100, used * 100)}%"></span>
+      ${Number.isFinite(used) ? `aria-valuenow="${Math.round(usage)}"` : ''} aria-valuetext="${Number.isFinite(used) ? Math.round(used * 100) + '% used' : 'Conversion unavailable'}" >
+      <span class="${used > 1 ? 'over' : ''}" style="width:${usage}%"></span>
     </div>
     <div class="budget-meta"><span>${monthLabel(today)}</span><span>${amount(spent)} spent</span></div>`;
 
@@ -520,6 +708,7 @@ function renderBudget() {
 }
 
 function renderPage(transition = false) {
+  applyCurrency();
   const page = currentPage();
   const changed = renderedPage !== page;
   renderedDate = toDay();
@@ -548,8 +737,9 @@ function focusView() {
   title.focus({ preventScroll: true });
 }
 
-function refreshPage() {
-  if (currentPage() === 'overview') updateOverview(true);
+function refreshPage(animate = true) {
+  applyCurrency();
+  if (currentPage() === 'overview') updateOverview(animate);
   else if (currentPage() === 'transactions') updateLedger();
   else if (currentPage() === 'budget') renderBudget();
   else if (currentPage() === 'recurring') recurring.render();
@@ -568,13 +758,13 @@ const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'Backspace'
 function openExpense(record) {
   if (expenseDialog.open) return;
   const category = record ? categoryFor(record.category).id : state.lastCategory;
-  draft = { record, raw: record ? String(record.cents / 100) : '', category };
+  draft = { record, raw: record ? String(record.cents / 100) : '', category, currency: record ? sourceCurrency(record) : displayCurrency() };
   expenseDialog.innerHTML = `${modalHead('expense-title', record?.direction === 'deposit' ? 'Edit deposit' : record ? 'Edit expense' : 'Add expense')}
     <form id="expense-form" novalidate>
       <div class="expense-columns">
         <div class="keypad-side">
-          <label class="field-label" for="expense-amount">Amount</label>
-          <div class="amount-pad"><span aria-hidden="true">₹</span>
+          <label class="field-label" for="expense-amount">Amount${draft.currency ? ` <span>(${draft.currency})</span>` : ' (currency unverified)'}</label>
+          <div class="amount-pad"><span aria-hidden="true" >${escapeText(draft.currency ? currencySymbol(draft.currency) : '?')}</span>
             <input id="expense-amount" inputmode="none" autocomplete="off" spellcheck="false" placeholder="0.00" autofocus>
           </div>
           <div class="keypad" role="group" aria-label="Numeric keypad">
@@ -641,7 +831,7 @@ function saveExpense(event) {
   const cents = parseAmount(draft.raw);
   const dateInput = $('#expense-date');
   const day = dateInput.value;
-  if (!cents) return expenseError('Enter an amount greater than ₹0.', $('#expense-amount'));
+  if (!cents) return expenseError(`Enter an amount greater than ${draft.currency ? amount(0, false, draft.currency) : '0'}.`, $('#expense-amount'));
   if (!draft.category) return expenseError('Choose a category.', $('.category-choice'));
   if (!isDay(day) || day > toDay()) {
     dateInput.closest('details').open = true;
@@ -657,7 +847,7 @@ function saveExpense(event) {
     return;
   }
   const record = {
-    ...edit, id: edit?.id ?? crypto.randomUUID(), cents, category: draft.category, day, note, merchant,
+    ...edit, id: edit?.id ?? crypto.randomUUID(), cents, currency: draft.currency, category: draft.category, day, note, merchant,
     createdAt: edit?.createdAt ?? Date.now(),
   };
   if (record.statementKey) {
@@ -673,9 +863,10 @@ function saveExpense(event) {
 }
 
 function openBudget() {
+  const currency = budgetCurrency();
   budgetDialog.innerHTML = `${modalHead('budget-title', state.budget ? 'Edit monthly budget' : 'Set monthly budget')}
-    <form id="budget-form">
-      <label class="detail-field">Monthly limit (₹)
+    <form id="budget-form" data-currency="${currency ?? ''}">
+      <label class="detail-field">Monthly limit (${currency ? escapeText(currencySymbol(currency)) : 'currency unverified'})
         <input id="budget-amount" type="text" inputmode="decimal" value="${state.budget ? state.budget / 100 : ''}" placeholder="35000" autocomplete="off" required autofocus>
       </label>
       <p class="form-error" id="budget-error" role="alert"></p>
@@ -688,12 +879,13 @@ function saveBudget(event) {
   event.preventDefault();
   const input = $('#budget-amount');
   const budget = parseAmount(input.value.trim());
+  const currency = event.target.dataset.currency || null;
   if (!budget) {
-    $('#budget-error').textContent = 'Enter a monthly limit from ₹0.01 to ₹99,99,999.99.';
+    $('#budget-error').textContent = `Enter a monthly limit from ${amount(1, false, currency ?? displayCurrency())} to ${amount(999999999, false, currency ?? displayCurrency())}.`;
     input.focus();
     return;
   }
-  if (!commit({ budget, sampleBudget: false })) return;
+  if (!commit({ budget, budgetCurrency: currency, sampleBudget: false })) return;
   audio('save');
   budgetDialog.close();
   refreshPage();
@@ -824,6 +1016,9 @@ const actions = {
   'show-all-categories': () => showTransactions(),
   'clear-period': () => { activity.period = ''; renderTransactions(); $('#transaction-search').focus(); },
   'budget-edit': () => openBudget(),
+  'currency-open': openCurrencyPicker,
+  'currency-select': control => saveCurrency(control.dataset.code),
+  'currency-review': openLegacyReview,
   'toggle-theme': () => {
     const appearance = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     if (commit({ appearance })) applyAppearance();
@@ -899,7 +1094,10 @@ document.addEventListener('input', event => {
     updateLedger();
   }
   if (target.id === 'expense-amount') {
-    let value = target.value.trim().replace(/^₹\s*/, '').replaceAll(',', '');
+    let value = target.value.trim();
+    const symbol = draft.currency ? currencySymbol(draft.currency) : '?';
+    if (value.startsWith(symbol)) value = value.slice(symbol.length).trimStart();
+    value = value.replaceAll(',', '');
     if (value.startsWith('.')) value = '0' + value;
     if (/^(?:\d{1,7}(?:\.\d{0,2})?)?$/.test(value)) {
       if (draft.raw !== value) audio('key');
@@ -960,8 +1158,10 @@ window.addEventListener('hashchange', () => {
 window.addEventListener('storage', event => {
   if (!activeKey || event.key !== activeKey) return;
   state = readState(toDay(), activeKey);
+  prepareLegacyCurrency();
   applyAppearance();
   if (!document.querySelector('dialog[open]')) renderPage();
+  else refreshPage();
 });
 
 function refreshDate() {
@@ -978,9 +1178,11 @@ function scheduleDateRefresh() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { refreshDate(); syncRecurring(); }
+  if (!document.hidden) { refreshDate(); syncRecurring(); if (activeKey) void refreshRates(); }
 });
 document.addEventListener('close', refreshDate, true);
+window.addEventListener('online', () => { if (activeKey) void refreshRates(exchangeRates.status().unavailable); });
+setInterval(() => { if (activeKey && !document.hidden) void refreshRates(); }, rateRefreshMs);
 
 if (supabaseConfig) {
   $('body').classList.add('cloud-auth-required');
@@ -1081,6 +1283,7 @@ if (supabaseConfig) {
         const changed = activeKey !== key;
         activeKey = key;
         if (changed) {
+          if (currencyPicker.matches(':popover-open')) currencyPicker.hidePopover();
           for (const modal of document.querySelectorAll('dialog[open]')) modal.close();
           view.replaceChildren();
           renderedPage = undefined;
@@ -1091,7 +1294,11 @@ if (supabaseConfig) {
         document.body.classList.toggle('cloud-auth-required', !ready);
         form.hidden = Boolean(key);
         $('#cloud-connect-controls').hidden = !key || ready;
-        if (ready) applyAppearance();
+        if (ready) {
+          prepareLegacyCurrency();
+          applyAppearance();
+          void refreshRates();
+        }
         if (ready) {
           if (document.querySelector('dialog[open]')) refreshPage();
           else renderPage();
@@ -1120,7 +1327,9 @@ if (supabaseConfig) {
   }).catch(() => { message.textContent = 'The Supabase client could not load.'; });
 } else {
   applyAppearance();
+  prepareLegacyCurrency();
   if (!localStorageAvailable()) notify('Browser storage is unavailable.', 'close');
+  void refreshRates();
   renderPage();
   syncRecurring();
 }

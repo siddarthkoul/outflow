@@ -1,6 +1,7 @@
-import { categories } from './model.js?v=11';
+import { inferredLegacyAmounts } from './currency-migration.js?v=23';
+import { categories } from './model.js?v=23';
 
-const settingKeys = ['sound', 'volume', 'days', 'totalDays', 'lastCategory', 'trackingStart', 'celebratedStreak', 'appearance'];
+const settingKeys = ['sound', 'volume', 'days', 'totalDays', 'lastCategory', 'trackingStart', 'celebratedStreak', 'appearance', 'currency'];
 const canonical = value => Array.isArray(value) ? value.map(canonical) :
   value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
 const serialize = value => JSON.stringify(canonical(value));
@@ -23,7 +24,7 @@ export async function encodeState(state) {
     put('transaction', id, { ...record, id });
   }
   for (const category of categories) put('category', category.id, category);
-  if (state.budget && !state.sampleBudget) put('budget', 'monthly', { amount: state.budget });
+  if (state.budget && !state.sampleBudget) put('budget', 'monthly', { amount: state.budget, ...(state.budgetCurrency ? { currency: state.budgetCurrency } : {}) });
   for (const [position, goal] of state.goals.entries()) {
     const { entries, ...details } = goal;
     put('goal', goal.id, { ...details, position: goal.position ?? position });
@@ -34,7 +35,7 @@ export async function encodeState(state) {
   }
   for (const [position, recurring] of state.recurring.entries()) put('recurring', recurring.id, { ...recurring, position: recurring.position ?? position });
   for (const key of settingKeys) {
-    if (key !== 'appearance' || state.appearance) put('setting', key, { value: state[key] });
+    if (!['appearance', 'currency'].includes(key) || state[key]) put('setting', key, { value: state[key] });
   }
   if (state.dashboard) put('dashboard', 'overview', { layout: state.dashboard });
   return items;
@@ -73,7 +74,10 @@ export function decodeState(items, defaults) {
     if (collection === 'transaction') state.records.push(payload);
     if (collection === 'recurring') state.recurring.push(payload);
     if (collection === 'goal') state.goals.push({ ...payload, entries: [] });
-    if (collection === 'budget' && key === 'budget:monthly') state.budget = payload.amount;
+    if (collection === 'budget' && key === 'budget:monthly') {
+      state.budget = payload.amount;
+      state.budgetCurrency = payload.currency ?? null;
+    }
     if (collection === 'dashboard' && key === 'dashboard:overview') state.dashboard = payload.layout;
     if (collection === 'contribution') {
       const { goalId, ...entry } = payload;
@@ -91,7 +95,7 @@ export function decodeState(items, defaults) {
 }
 
 export async function mergeLegacy(current, legacy) {
-  const from = await encodeState(legacy);
+  const from = await encodeState({ ...legacy, ...inferredLegacyAmounts(legacy) });
   const to = await encodeState(current);
   const hasAccountData = current.records.length > 0 || current.goals.length > 0 ||
     current.recurring.length > 0 || current.budget !== null || current.dashboard !== null;

@@ -24,8 +24,8 @@
       }
     } catch { /* Use the light defaults when storage is unavailable. */ }
   </script>
-  <link rel="stylesheet" href="./appearance.css?v=20">
-  <script type="module" src="./app.js?v=21"></script>
+  <link rel="stylesheet" href="./appearance.css?v=23">
+  <script type="module" src="./app.js?v=23"></script>
 </head>
 <body>
   <a class="skip-link" href="#workspace">Skip to spending</a>
@@ -81,6 +81,14 @@
       <div id="view"></div>
     </main>
   </div>
+  <section id="currency-picker" class="panel currency-picker" popover aria-labelledby="currency-title" role="dialog">
+    <h2 id="currency-title">Display currency</h2>
+    <p id="currency-rate" class="feature-note" role="status"></p>
+    <button type="button" class="key-button quiet" id="currency-review" data-action="currency-review" hidden>Verify original currency</button>
+    <input id="currency-search" type="search" placeholder="Search currencies" aria-label="Search currencies">
+    <div id="currency-options" class="currency-options"></div>
+  </section>
+  <dialog id="currency-legacy" class="dialog compact-dialog" aria-labelledby="currency-legacy-title"></dialog>
   <dialog id="expense-dialog" class="dialog expense-dialog" aria-labelledby="expense-title"></dialog>
   <dialog id="budget-dialog" class="dialog compact-dialog" aria-labelledby="budget-title"></dialog>
   <dialog id="settings-dialog" class="dialog compact-dialog" aria-labelledby="settings-title"></dialog>

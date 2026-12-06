@@ -1,3 +1,6 @@
+import { convertedRecord, validCurrency } from './currency.js?v=23';
+export { amount } from './currency.js?v=23';
+
 export const categories = [
   { id: 'food', label: 'Food & Drink' },
   { id: 'shopping', label: 'Shopping' },
@@ -10,14 +13,7 @@ export const categories = [
 
 const categoriesById = new Map(categories.map(category => [category.id, category]));
 export const categoryFor = id => categoriesById.get(id) ?? categoriesById.get('other');
-const wholeAmount = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
-const exactAmount = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const shortDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' });
-
-export function amount(cents, decimals = false) {
-  const formatter = decimals || cents % 100 !== 0 ? exactAmount : wholeAmount;
-  return `${cents < 0 ? '−' : ''}₹${formatter.format(Math.abs(cents) / 100)}`;
-}
 
 export function toDay(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -38,7 +34,7 @@ export const dayLabel = day => shortDate.format(fromDay(day));
 export const monthLabel = day => new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(fromDay(day));
 export const isDay = day => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && toDay(fromDay(day)) === day;
 export const isExpense = record => record.direction !== 'deposit';
-export const sum = records => records.reduce((total, record) => total + record.cents, 0);
+export const sum = (records, currency) => records.reduce((total, record) => total + convertedRecord(record, currency), 0);
 export const during = (records, start, end) => records.filter(record => record.day >= start && record.day <= end);
 export const descending = (a, b) => b.day.localeCompare(a.day) || b.createdAt - a.createdAt;
 
@@ -46,7 +42,7 @@ export function categoryTotals(records) {
   const totals = new Map();
   for (const record of records) {
     const id = categoryFor(record.category).id;
-    totals.set(id, (totals.get(id) ?? 0) + record.cents);
+    totals.set(id, (totals.get(id) ?? 0) + convertedRecord(record));
   }
   return categories.map(category => ({ ...category, cents: totals.get(category.id) ?? 0 }))
     .filter(category => category.cents > 0)
@@ -95,7 +91,7 @@ function demoRecords(today) {
     if (offset % 8 === 0) recent.push([offset, (300 + offset * 31 % 460) * 100, 'food', 'Groceries']);
   }
   return recent.map(([offset, cents, category, note], index) => ({
-    id: `demo-${index}`, day: shiftDay(today, -offset), cents, category, note, createdAt: -index, sample: true,
+    id: `demo-${index}`, day: shiftDay(today, -offset), cents, category, note, createdAt: -index, currency: 'INR', sample: true,
   }));
 }
 
@@ -127,8 +123,10 @@ export function readState(today, key = storageKey) {
         cloudBase: saved.cloudBase ?? null,
         dashboard: Array.isArray(saved.dashboard) || Array.isArray(saved.dashboard?.widgets) ? saved.dashboard : null,
         budget: Number.isSafeInteger(saved.budget) && saved.budget > 0 ? saved.budget : null,
+        budgetCurrency: validCurrency(saved.budgetCurrency) ? saved.budgetCurrency : null,
         sampleBudget: saved.sampleBudget === true,
         sound: saved.sound !== false,
+        currency: validCurrency(saved.currency) ? saved.currency : null,
         appearance: ['light', 'dark', 'system'].includes(saved.appearance) ? saved.appearance : null,
         volume: Number.isFinite(saved.volume) ? Math.max(0, Math.min(100, saved.volume)) : 28,
         totalDays: [7, 30, 90].includes(saved.totalDays) ? saved.totalDays : 7,
@@ -143,6 +141,6 @@ export function readState(today, key = storageKey) {
   } catch { /* A blocked or malformed browser store can be replaced on the next successful save. */ }
   return {
     records: key === storageKey ? demoRecords(today) : [], budget: key === storageKey ? 3500000 : null, sampleBudget: key === storageKey, sound: true, volume: 28, days: 30, totalDays: 7, recurring: [], lastCategory: null,
-    appearance: null, dashboard: null, trackingStart: today, celebratedStreak: 0, goals: [],
+    budgetCurrency: key === storageKey ? 'INR' : null, currency: null, appearance: null, dashboard: null, trackingStart: today, celebratedStreak: 0, goals: [],
   };
 }

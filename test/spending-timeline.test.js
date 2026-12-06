@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chartBuckets, spendingTimeline, streakStats } from '../dist/insights.js';
 
-const expense = (day, cents = 10000, extra = {}) => ({ day, cents, ...extra });
+const expense = (day, cents = 10000, extra = {}) => ({ day, cents, currency: 'INR', ...extra });
 
 test('all ranges include silent days and clip dates before tracking and after today', () => {
   const timeline = spendingTimeline([

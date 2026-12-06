@@ -1,4 +1,5 @@
-import { fromDay, isExpense, shiftDay, sum, toDay } from './model.js?v=11';
+import { convert, convertedRecord, sourceCurrency } from './currency.js?v=23';
+import { fromDay, isExpense, shiftDay, sum, toDay } from './model.js?v=23';
 
 const calendarOrdinal = day => {
   const [year, month, date] = day.split('-').map(Number);
@@ -19,7 +20,7 @@ export function spendingTimeline(records, trackingStart, today) {
   const personal = new Map();
   for (const record of records) {
     if (!isExpense(record) || record.day < trackingStart || record.day > today) continue;
-    totals.set(record.day, (totals.get(record.day) ?? 0) + record.cents);
+    totals.set(record.day, (totals.get(record.day) ?? 0) + convertedRecord(record));
     // Sample expenses can illustrate spending, but do not affect personal streaks.
     if (!record.sample) {
       if (!personal.has(record.day)) personal.set(record.day, []);
@@ -84,13 +85,14 @@ export function streakStats(timeline) {
 
 const monthNumber = day => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7));
 
-export function goalProgress(goal, today) {
-  const saved = sum(goal.entries);
-  const remaining = Math.max(0, goal.target - saved);
+export function goalProgress(goal, today, currency) {
+  const saved = sum(goal.entries, currency);
+  const target = convert(goal.target, sourceCurrency(goal), currency);
+  const remaining = Math.max(0, target - saved);
   const months = goal.deadline >= today ? monthNumber(goal.deadline) - monthNumber(today) + 1 : 0;
   return {
-    saved, remaining, months, monthly: months ? Math.ceil(remaining / months) : 0,
-    percentage: remaining ? Math.min(99, Math.floor(saved * 100 / goal.target)) : 100,
+    saved, target, remaining, months, monthly: months ? remaining / months : 0,
+    percentage: Number.isFinite(remaining) ? remaining ? Math.max(0, Math.min(99, Math.floor(saved * 100 / target))) : 100 : null,
     complete: remaining === 0,
   };
 }

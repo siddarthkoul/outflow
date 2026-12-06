@@ -1,6 +1,7 @@
+import { convert, currencySymbol, displayCurrency, recordAmount } from './currency.js?v=23';
 import { icon } from './icons.js?v=18';
-import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=11';
-import { goalProgress, monthStart, shiftMonth, spendingTimeline, streakStats } from './insights.js?v=21';
+import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=23';
+import { goalProgress, monthStart, shiftMonth, spendingTimeline, streakStats } from './insights.js?v=23';
 
 export const featurePages = {
   streaks: { nav: 'No-spend streaks', shortNav: 'Streaks', title: 'No-spend streaks', icon: 'streak' },
@@ -116,7 +117,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
     const id = escapeText(goal.id);
     const activity = [...goal.entries].reverse().map(entry => `<li>
       <span>${entry.cents < 0 ? 'Withdrawal' : 'Contribution'} <small>${dayLabel(entry.day)}</small></span>
-      <strong>${entry.cents > 0 ? '+' : ''}${amount(entry.cents)}</strong>
+      <strong>${entry.cents > 0 ? '+' : ''}${recordAmount(entry)}</strong>
     </li>`).join('');
     const monthlyValue = complete ? amount(0) : months ? amount(monthly) + ' / month' : 'Past due';
     return `<article class="panel goal-card${previousProgress !== null ? ' progress-updated' : ''}${celebrate ? ' milestone-animate' : ''}" data-goal-card="${id}">
@@ -124,19 +125,19 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
         <p class="feature-note">Target date ${fullDate(goal.deadline)}</p></div>
         ${complete ? `<span class="goal-badge">${icon('check', 16)}Goal reached</span>` : ''}
       </header>
-      <div class="goal-total"><strong>${amount(saved)}</strong><span>of ${amount(goal.target)}</span></div>
+      <div class="goal-total"><strong>${amount(saved)}</strong><span>of ${amount(progress.target)}</span></div>
       <div class="budget-meter goal-meter" role="meter" aria-label="Savings goal progress" aria-valuemin="0"
-        aria-valuemax="100" aria-valuenow="${percentage}" aria-valuetext="${percentage}% complete">
-        <span style="--goal-progress:${percentage}%;--previous-progress:${previousProgress ?? percentage}%"></span>
+        aria-valuemax="100" ${percentage === null ? '' : `aria-valuenow="${percentage}"`} aria-valuetext="${percentage === null ? 'Conversion unavailable' : percentage + '% complete'}">
+        <span style="--goal-progress:${percentage ?? 0}%;--previous-progress:${previousProgress ?? percentage ?? 0}%"></span>
       </div>
-      <div class="goal-progress-label">${percentage}% complete</div>
+      <div class="goal-progress-label">${percentage === null ? 'Conversion unavailable' : percentage + '% complete'}</div>
       <dl class="goal-numbers">
         <div><dt>Remaining</dt><dd>${amount(remaining)}</dd></div>
         <div><dt>Required monthly savings</dt><dd>${monthlyValue}</dd></div>
       </dl>
       <div class="feature-actions">
         ${button('Add contribution', { action: 'goal-contribute', symbol: 'plus', style: 'primary', attributes: `data-goal="${id}" data-kind="add"` })}
-        ${button('Withdraw', { action: 'goal-contribute', symbol: 'minus', attributes: `data-goal="${id}" data-kind="withdraw" ${saved <= 0 ? 'disabled' : ''}` })}
+        ${button('Withdraw', { action: 'goal-contribute', symbol: 'minus', attributes: `data-goal="${id}" data-kind="withdraw" ${saved > 0 ? '' : 'disabled'}` })}
       </div>
       ${activity ? `<details class="goal-history"><summary>Contribution history</summary><ul>${activity}</ul></details>` : ''}
     </article>`;
@@ -158,14 +159,15 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
     const goal = control.dataset.goal ? getState().goals.find(item => item.id === control.dataset.goal) : null;
     if (control.dataset.goal && !goal) return;
     const withdraw = control.dataset.kind === 'withdraw';
+    const currency = displayCurrency();
     const title = goal ? withdraw ? 'Withdraw savings' : 'Add contribution' : 'New savings goal';
     const fields = goal ? `<p class="feature-note">${escapeText(goal.name)} · ${amount(goalProgress(goal, toDay()).saved)} saved</p>
-      <label class="detail-field">Amount (₹)<input name="amount" type="text" inputmode="decimal" required autofocus></label>` :
+      <label class="detail-field">Amount (<span data-currency-symbol>${escapeText(currencySymbol(currency))}</span>)<input name="amount" type="text" inputmode="decimal" required autofocus></label>` :
       `<label class="detail-field">Goal name<input name="name" type="text" maxlength="80" autocomplete="off" required autofocus></label>
-      <label class="detail-field">Target amount (₹)<input name="amount" type="text" inputmode="decimal" required></label>
+      <label class="detail-field">Target amount (<span data-currency-symbol>${escapeText(currencySymbol(currency))}</span>)<input name="amount" type="text" inputmode="decimal" required></label>
       <label class="detail-field">Deadline<input name="deadline" type="date" min="${toDay()}" required></label>`;
     goalDialog.innerHTML = `${modalHead('goal-title', title)}
-      <form id="goal-form" novalidate data-goal="${escapeText(goal?.id)}" data-kind="${withdraw ? 'withdraw' : 'add'}">
+      <form id="goal-form" novalidate data-goal="${escapeText(goal?.id)}" data-kind="${withdraw ? 'withdraw' : 'add'}" data-currency="${currency}">
         ${fields}<p class="form-error" id="goal-error" role="alert"></p>
         ${button(goal ? withdraw ? 'Confirm withdrawal' : 'Save contribution' : 'Create goal',
           { type: 'submit', symbol: 'check', style: 'primary', classes: 'save-button' })}
@@ -177,6 +179,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
     event.preventDefault();
     const form = event.target;
     const fields = form.elements;
+    const currency = form.dataset.currency;
     const goals = getState().goals;
     const today = toDay();
     const cents = parseAmount(fields.amount.value.trim());
@@ -185,7 +188,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
       field.focus();
     };
     if (!form.dataset.goal && !fields.name.value.trim()) return error('Enter a name for this goal.', fields.name);
-    if (!cents) return error('Enter an amount greater than ₹0.', fields.amount);
+    if (!cents) return error(`Enter an amount greater than ${amount(0, false, currency)}.`, fields.amount);
 
     let nextGoals;
     let celebration = false;
@@ -198,8 +201,12 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
       if (!goal) return error('This goal is no longer available.', fields.amount);
       const before = goalProgress(goal, today);
       previousProgress = before.percentage;
-      if (withdrawal && cents > before.saved) return error('You can only withdraw what you’ve saved.', fields.amount);
-      const entry = { id: crypto.randomUUID(), day: today, createdAt: Date.now(), cents: withdrawal ? -cents : cents };
+      const withdrawalValue = convert(cents, currency);
+      if (withdrawal && (!Number.isFinite(withdrawalValue) || !Number.isFinite(before.saved))) {
+        return error('An original currency or exchange rate is missing for this withdrawal.', fields.amount);
+      }
+      if (withdrawal && withdrawalValue - before.saved > 1e-8) return error('You can only withdraw what you’ve saved.', fields.amount);
+      const entry = { id: crypto.randomUUID(), day: today, createdAt: Date.now(), currency, cents: withdrawal ? -cents : cents };
       const updated = { ...goal, entries: [...goal.entries, entry] };
       celebration = !before.complete && goalProgress(updated, today).complete;
       nextGoals = goals.map(item => item.id === goal.id ? updated : item);
@@ -208,7 +215,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
       const deadline = fields.deadline.value;
       if (!isDay(deadline) || deadline < today) return error('Choose today or a future deadline.', fields.deadline);
       id = crypto.randomUUID();
-      nextGoals = [...goals, { id, name: fields.name.value.trim(), target: cents, deadline, entries: [] }];
+      nextGoals = [...goals, { id, name: fields.name.value.trim(), target: cents, currency, deadline, entries: [] }];
       message = 'Savings goal created';
     }
 
