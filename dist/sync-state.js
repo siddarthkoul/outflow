@@ -1,5 +1,6 @@
-import { inferredLegacyAmounts } from './currency-migration.js?v=23';
-import { categories } from './model.js?v=23';
+import { isBudgetAdjustment, orderedBudgetAdjustments } from './budget.js?v=26';
+import { inferredLegacyAmounts } from './currency-migration.js?v=26';
+import { categories } from './model.js?v=26';
 
 const settingKeys = ['sound', 'volume', 'days', 'totalDays', 'lastCategory', 'trackingStart', 'celebratedStreak', 'appearance', 'currency'];
 const canonical = value => Array.isArray(value) ? value.map(canonical) :
@@ -24,7 +25,12 @@ export async function encodeState(state) {
     put('transaction', id, { ...record, id });
   }
   for (const category of categories) put('category', category.id, category);
-  if (state.budget && !state.sampleBudget) put('budget', 'monthly', { amount: state.budget, ...(state.budgetCurrency ? { currency: state.budgetCurrency } : {}) });
+  if (state.budget != null && !state.sampleBudget) put('budget', 'monthly', {
+    amount: state.budget,
+    ...(state.budgetCurrency ? { currency: state.budgetCurrency } : {}),
+    ...(state.budgetSettledAdjustments?.length ? { settledAdjustments: [...new Set(state.budgetSettledAdjustments)].sort() } : {}),
+  });
+  for (const item of orderedBudgetAdjustments(state.budgetAdjustments)) put('budget', 'adjustment/' + item.id, item);
   for (const [position, goal] of state.goals.entries()) {
     const { entries, ...details } = goal;
     put('goal', goal.id, { ...details, position: goal.position ?? position });
@@ -66,7 +72,7 @@ export function applyChanges(items, changes) {
 }
 
 export function decodeState(items, defaults) {
-  const state = { ...defaults, records: [], goals: [], recurring: [], budget: null, dashboard: null, sampleBudget: false };
+  const state = { ...defaults, records: [], goals: [], recurring: [], budget: null, budgetAdjustments: [], budgetSettledAdjustments: [], dashboard: null, sampleBudget: false };
   const contributions = new Map();
   for (const item of items.values()) {
     if (!item.payload) continue;
@@ -77,7 +83,10 @@ export function decodeState(items, defaults) {
     if (collection === 'budget' && key === 'budget:monthly') {
       state.budget = payload.amount;
       state.budgetCurrency = payload.currency ?? null;
+      state.budgetSettledAdjustments = Array.isArray(payload.settledAdjustments)
+        ? payload.settledAdjustments.filter(id => typeof id === 'string') : [];
     }
+    if (key === 'budget:adjustment/' + payload.id && isBudgetAdjustment(payload)) state.budgetAdjustments.push(payload);
     if (collection === 'dashboard' && key === 'dashboard:overview') state.dashboard = payload.layout;
     if (collection === 'contribution') {
       const { goalId, ...entry } = payload;
@@ -87,6 +96,7 @@ export function decodeState(items, defaults) {
     const name = key.slice('setting:'.length);
     if (collection === 'setting' && settingKeys.includes(name)) state[name] = payload.value;
   }
+  state.budgetAdjustments = orderedBudgetAdjustments(state.budgetAdjustments);
   state.goals.sort((a, b) => a.position - b.position);
   state.recurring.sort((a, b) => a.position - b.position);
   for (const goal of state.goals) goal.entries = (contributions.get(goal.id) ?? []).sort((a, b) =>
@@ -97,6 +107,17 @@ export function decodeState(items, defaults) {
 export async function mergeLegacy(current, legacy) {
   const from = await encodeState({ ...legacy, ...inferredLegacyAmounts(legacy) });
   const to = await encodeState(current);
+  const existingBudget = to.get('budget:monthly');
+  if (existingBudget) {
+    // Preserve the account limit when bringing in another browser's budget history.
+    const incomingIds = orderedBudgetAdjustments(legacy.budgetAdjustments)
+      .filter(item => !to.has('budget:adjustment/' + item.id)).map(item => item.id);
+    if (incomingIds.length) {
+      existingBudget.payload.settledAdjustments = [...new Set([
+        ...(existingBudget.payload.settledAdjustments ?? []), ...incomingIds,
+      ])].sort();
+    }
+  }
   const hasAccountData = current.records.length > 0 || current.goals.length > 0 ||
     current.recurring.length > 0 || current.budget !== null || current.dashboard !== null;
   for (const [key, item] of from) {

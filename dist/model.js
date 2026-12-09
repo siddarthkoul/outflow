@@ -1,3 +1,4 @@
+import { orderedBudgetAdjustments } from './budget.js?v=26';
 import { convertedRecord, validCurrency } from './currency.js?v=23';
 export { amount } from './currency.js?v=23';
 
@@ -122,7 +123,9 @@ export function readState(today, key = storageKey) {
         records,
         cloudBase: saved.cloudBase ?? null,
         dashboard: Array.isArray(saved.dashboard) || Array.isArray(saved.dashboard?.widgets) ? saved.dashboard : null,
-        budget: Number.isSafeInteger(saved.budget) && saved.budget > 0 ? saved.budget : null,
+        budget: Number.isSafeInteger(saved.budget) && saved.budget >= 0 ? saved.budget : null,
+        budgetAdjustments: orderedBudgetAdjustments(saved.budgetAdjustments),
+        budgetSettledAdjustments: Array.isArray(saved.budgetSettledAdjustments) ? saved.budgetSettledAdjustments.filter(id => typeof id === 'string') : [],
         budgetCurrency: validCurrency(saved.budgetCurrency) ? saved.budgetCurrency : null,
         sampleBudget: saved.sampleBudget === true,
         sound: saved.sound !== false,
@@ -141,6 +144,7 @@ export function readState(today, key = storageKey) {
   } catch { /* A blocked or malformed browser store can be replaced on the next successful save. */ }
   return {
     records: key === storageKey ? demoRecords(today) : [], budget: key === storageKey ? 3500000 : null, sampleBudget: key === storageKey, sound: true, volume: 28, days: 30, totalDays: 7, recurring: [], lastCategory: null,
+    budgetAdjustments: [], budgetSettledAdjustments: [],
     budgetCurrency: key === storageKey ? 'INR' : null, currency: null, appearance: null, dashboard: null, trackingStart: today, celebratedStreak: 0, goals: [],
   };
 }

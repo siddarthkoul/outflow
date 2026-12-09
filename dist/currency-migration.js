@@ -6,7 +6,7 @@ export function legacyAmounts(state) {
   for (const record of state.records) {
     if (!sourceCurrency(record)) pending.push({ key: 'record:' + record.id, label: record.merchant || record.note || 'Transaction', cents: record.cents, date: record.day });
   }
-  if (state.budget && !state.sampleBudget && !validCurrency(state.budgetCurrency)) {
+  if (state.budget != null && !state.sampleBudget && !validCurrency(state.budgetCurrency)) {
     pending.push({ key: 'budget', label: 'Monthly budget', cents: state.budget });
   }
   for (const item of state.recurring) {
@@ -27,7 +27,7 @@ export function tagLegacyAmounts(state, code, selected) {
     ? { ...item, currency: sourceCurrency(item) ?? code } : item;
   return {
     records: state.records.map(record => stamp(record, 'record:' + record.id)),
-    budgetCurrency: state.budget && (state.sampleBudget || tag('budget')) && !validCurrency(state.budgetCurrency)
+    budgetCurrency: state.budget != null && (state.sampleBudget || tag('budget')) && !validCurrency(state.budgetCurrency)
       ? state.sampleBudget ? 'INR' : code : state.budgetCurrency,
     recurring: state.recurring.map(item => stamp(item, 'recurring:' + item.id)),
     goals: state.goals.map(goal => {
@@ -41,6 +41,6 @@ export function tagLegacyAmounts(state, code, selected) {
 export function inferredLegacyAmounts(state) {
   const selected = state.currency ? new Set() : new Set(legacyAmounts(state).map(item => item.key));
   const known = state.records.some(record => !validCurrency(record.currency) && sourceCurrency(record)) ||
-    (state.sampleBudget && state.budget && !validCurrency(state.budgetCurrency));
+    (state.sampleBudget && state.budget != null && !validCurrency(state.budgetCurrency));
   return selected.size || known ? tagLegacyAmounts(state, 'INR', selected) : null;
 }

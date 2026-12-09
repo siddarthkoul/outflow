@@ -1,5 +1,5 @@
 import { convertedRecord, currencySymbol, displayCurrency, recordAmount, sourceCurrency } from './currency.js?v=23';
-import { amount, categories, categoryFor, dayLabel, fromDay, isDay, parseAmount, shiftDay, toDay } from './model.js?v=23';
+import { amount, categories, categoryFor, dayLabel, fromDay, isDay, parseAmount, shiftDay, toDay } from './model.js?v=26';
 import { icon } from './icons.js?v=11';
 
 const units = { day: 'days', week: 'weeks', month: 'months', year: 'years' };

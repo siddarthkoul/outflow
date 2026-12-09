@@ -1,4 +1,4 @@
-import { isDay } from './model.js?v=23';
+import { isDay } from './model.js?v=26';
 
 const datePattern = /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4}|\d{2})$/;
 

@@ -1,5 +1,5 @@
 import { convert, convertedRecord, sourceCurrency } from './currency.js?v=23';
-import { fromDay, isExpense, shiftDay, sum, toDay } from './model.js?v=23';
+import { fromDay, isExpense, shiftDay, sum, toDay } from './model.js?v=26';
 
 const calendarOrdinal = day => {
   const [year, month, date] = day.split('-').map(Number);
@@ -58,6 +58,24 @@ export function chartBuckets(timeline, days) {
     const end = shiftDay(first, Math.floor((index + 1) * days / count) - 1);
     return timeline.period(start, end);
   }).filter(bucket => bucket.count);
+}
+
+export function compareCompletedPeriods(timeline, days) {
+  const end = shiftDay(timeline.today, -1);
+  const start = shiftDay(end, 1 - days);
+  const previousEnd = shiftDay(start, -1);
+  const current = timeline.period(start, end);
+  const previous = timeline.period(shiftDay(previousEnd, 1 - days), previousEnd);
+  if (current.count !== days || previous.count !== days) return { status: 'insufficient' };
+  if (!Number.isFinite(current.cents) || !Number.isFinite(previous.cents)) return { status: 'unavailable' };
+  if (Math.abs(current.cents - previous.cents) <= Number.EPSILON * Math.max(current.cents, previous.cents) * 4) {
+    return { status: 'change', percent: 0 };
+  }
+  if (!previous.cents) return { status: 'no-prior' };
+  // Both windows contain the same number of days, so the percentage change
+  // in the daily average is identical to the change in the total.
+  const percent = (current.cents - previous.cents) * 100 / previous.cents;
+  return Number.isFinite(percent) ? { status: 'change', percent } : { status: 'unavailable' };
 }
 
 export function streakStats(timeline) {

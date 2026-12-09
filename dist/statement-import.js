@@ -1,5 +1,5 @@
-import { amount, categories, dayLabel, isDay, toDay } from './model.js?v=23';
-import { bankAmount, describeBankRow, readBankPdf, statementKey } from './bank-statement.js?v=23';
+import { amount, categories, dayLabel, isDay, toDay } from './model.js?v=26';
+import { bankAmount, describeBankRow, readBankPdf, statementKey } from './bank-statement.js?v=26';
 
 export function createStatementImport({ button, modalHead, escapeText, getRecords, importRecords, audio, notify }) {
   const dialog = document.querySelector('#statement-dialog');

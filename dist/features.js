@@ -1,7 +1,7 @@
 import { convert, currencySymbol, displayCurrency, recordAmount } from './currency.js?v=23';
 import { icon } from './icons.js?v=18';
-import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=23';
-import { goalProgress, monthStart, shiftMonth, spendingTimeline, streakStats } from './insights.js?v=23';
+import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=26';
+import { goalProgress, monthStart, shiftMonth, spendingTimeline, streakStats } from './insights.js?v=26';
 
 export const featurePages = {
   streaks: { nav: 'No-spend streaks', shortNav: 'Streaks', title: 'No-spend streaks', icon: 'streak' },

@@ -1,21 +1,22 @@
+import { budgetTotal } from './budget.js?v=26';
 import supabaseConfig from './supabase-config.js?v=11';
-import { createCloud } from './cloud.js?v=23';
+import { createCloud } from './cloud.js?v=26';
 import { availableCurrencies, compactAmount, convert, currencySymbol, displayCurrency, exchangeRates,
   recordAmount, setCurrency, sourceCurrency, validCurrency } from './currency.js?v=23';
-import { inferredLegacyAmounts, legacyAmounts, tagLegacyAmounts } from './currency-migration.js?v=23';
+import { inferredLegacyAmounts, legacyAmounts, tagLegacyAmounts } from './currency-migration.js?v=26';
 import { rateRefreshMs } from './rates.js?v=23';
 import { icon } from './icons.js?v=18';
 import {
   amount, categories, categoryFor, categoryTotals, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, isExpense, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
-} from './model.js?v=23';
+} from './model.js?v=26';
 import { playSound } from './sound.js?v=11';
-import { createFeatures, featurePages } from './features.js?v=23';
+import { createFeatures, featurePages } from './features.js?v=26';
 
-import { createRecurring, collectDue } from './recurring.js?v=23';
-import { createStatementImport } from './statement-import.js?v=23';
-import { chartBuckets, goalProgress, spendingTimeline, streakStats } from './insights.js?v=23';
+import { createRecurring, collectDue } from './recurring.js?v=26';
+import { createStatementImport } from './statement-import.js?v=26';
+import { chartBuckets, compareCompletedPeriods, goalProgress, spendingTimeline, streakStats } from './insights.js?v=26';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -144,7 +145,7 @@ let currencyAnchor;
 const legacyDialog = $('#currency-legacy');
 
 function budgetCurrency() {
-  return state.sampleBudget ? 'INR' : state.budget ? state.budgetCurrency : displayCurrency();
+  return state.sampleBudget ? 'INR' : state.budget !== null ? state.budgetCurrency : displayCurrency();
 }
 
 function prepareLegacyCurrency() {
@@ -393,13 +394,15 @@ function renderOverview() {
       <div class="total-copy">
         <div class="panel-head"><h2 id="total-heading">Total spending</h2>${rangeControl("totalDays", "Total spending range")}</div>
         <div class="total-number" data-money="total"></div>
-        <div class="hero-footer" id="spend-comparison"></div>
+        <div class="hero-footer spending-comparison" id="spend-comparison"></div>
       </div>
       <div class="total-art" aria-hidden="true"><i></i><i></i><i></i></div>
     </section>`,
     average: `<section class="panel stat average">
       <span class="stat-icon">${icon('trend', 23)}</span>
-      <div><h2>Average daily spending</h2><div class="stat-number" data-money="average"></div></div>
+      <div class="average-copy"><h2>Average daily spending</h2><div class="stat-number" data-money="average"></div>
+        <div class="spending-comparison average-comparison" id="average-comparison"></div>
+      </div>
       <span class="stat-detail" id="average-detail"></span>
     </section>`,
     today: `<section class="panel stat today">
@@ -473,13 +476,27 @@ function dashboardStreaks(timeline) {
     </div>`;
 }
 
+function comparisonMarkup(result, days, compact = false) {
+  if (result.status === 'insufficient') return '<span class="comparison-note">Not enough history to compare</span>';
+  if (result.status === 'unavailable') return '<span class="comparison-note">Comparison unavailable</span>';
+  const percent = result.percent;
+  const direction = percent > 0 ? 'up' : percent < 0 ? 'down' : 'neutral';
+  let chip = 'No prior spending';
+  if (result.status === 'change') {
+    const magnitude = Math.abs(percent);
+    const value = magnitude ? (percent > 0 ? '+' : '−') + (magnitude < 1 ? '<1' : Math.round(magnitude).toLocaleString('en-IN')) : '0';
+    chip = `<span class="change-direction ${direction}">${icon(direction === 'neutral' ? 'minus' : 'down', 14)}</span>${escapeText(value)}%`;
+  }
+  const label = compact ? `vs. prior ${days}D · completed` : `Completed days · vs. previous ${days} days`;
+  return `<span class="change-chip">${chip}</span><span class="comparison-note">${label}</span>`;
+}
+
 function updateOverview(animate = false, scope = "all") {
   const today = toDay();
   const timeline = spendingTimeline(state.records, state.trackingStart, today);
   if (scope !== "days") {
     const first = shiftDay(today, 1 - state.totalDays);
     const { start, count, cents: total } = timeline.period(first, today);
-    const prior = timeline.period(shiftDay(first, -state.totalDays), shiftDay(first, -1)).cents;
     const todayRecords = during(state.records, today, today).filter(isExpense);
     const detail = count === state.totalDays ? `Last ${count} days` : `${count} tracked ${count === 1 ? 'day' : 'days'}`;
     money('total', total, { animate, decimals: true });
@@ -490,13 +507,9 @@ function updateOverview(animate = false, scope = "all") {
     $('#widget-count-detail').textContent = detail;
     $('#today-detail').textContent = `${todayRecords.length} ${todayRecords.length === 1 ? 'expense' : 'expenses'}`;
 
-    const difference = prior ? Math.round(100 * (total - prior) / prior) : 0;
-    updateMarkup($('#spend-comparison'), !Number.isFinite(total) || !Number.isFinite(prior)
-      ? '<span>Check the currency picker for unverified amounts or missing rates.</span>'
-      : prior || !total
-      ? `<span class="change-chip">${difference ? `<span class="change-direction ${difference > 0 ? 'up' : ''}">${icon('down', 15)}</span>${difference > 0 ? '+' : '−'}${Math.abs(difference)}%` : 'No change'}</span>
-        <span>vs. previous ${state.totalDays} days</span>`
-      : `<span class="change-chip">No prior spending</span><span>Previous ${state.totalDays} days</span>`);
+    const comparison = compareCompletedPeriods(timeline, state.totalDays);
+    updateMarkup($('#spend-comparison'), comparisonMarkup(comparison, state.totalDays));
+    updateMarkup($('#average-comparison'), comparisonMarkup(comparison, state.totalDays, true));
 
     renderMeta('overview');
   }
@@ -667,20 +680,20 @@ function budgetStats(today) {
   const start = `${today.slice(0, 7)}-01`;
   const records = during(state.records.filter(isExpense), start, today);
   const spent = sum(records);
-  const budget = convert(state.budget ?? 0, budgetCurrency());
+  const budget = convert(budgetTotal(state).total ?? 0, budgetCurrency());
   return { records, spent, budget, remaining: budget - spent };
 }
 
 function budgetCard(today, full = false, compact = false) {
   const { spent, remaining, budget } = budgetStats(today);
   const title = full ? 'Budget remaining' : 'Remaining budget';
-  const controls = state.budget
+  const controls = state.budget !== null
     ? button('', { symbol: 'edit', action: 'budget-edit', classes: 'icon-button', attributes: 'aria-label="Edit monthly budget" title="Edit monthly budget"' })
     : '';
-  if (!state.budget) return `${panelHeader(title)}<p class="empty-state">Set a monthly limit to see what’s left to spend.</p>
+  if (state.budget === null) return `${panelHeader(title)}<p class="empty-state">Set a monthly limit to see what’s left to spend.</p>
     ${button('Set budget', { symbol: 'plus', action: 'budget-edit', style: 'emphasis' })}`;
 
-  const used = spent / budget;
+  const used = budget === 0 && Number.isFinite(spent) ? Number(spent > 0) : spent / budget;
   const usage = Number.isFinite(used) ? Math.min(100, used * 100) : 0;
   const figure = `<div class="budget-figure${remaining < 0 ? ' over' : ''}"><strong data-money="remaining"></strong>
     <span>${remaining < 0 ? 'over budget' : `of ${amount(budget)}`}</span></div>`;
@@ -862,35 +875,115 @@ function saveExpense(event) {
   notify(edit?.direction === 'deposit' ? 'Deposit updated' : edit ? 'Expense updated' : 'Expense saved');
 }
 
+const budgetModes = { edit: 'Edit total', add: 'Add funds', deduct: 'Deduct funds' };
+let budgetEditSnapshot;
+
+function budgetHistory(unapplied) {
+  const history = state.budgetAdjustments;
+  if (!history.length) return '';
+  const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' });
+  const settled = new Set(state.budgetSettledAdjustments);
+  return `<details class="budget-adjustments"><summary>Adjustment history</summary>
+    <ul>${[...history].reverse().map(item => {
+      const action = item.cents > 0 ? 'Added funds' : 'Deducted funds';
+      const original = displayCurrency() !== item.currency && Number.isFinite(convert(item.cents, item.currency))
+        ? amount(Math.abs(item.cents), false, item.currency) + ' ' + item.currency : '';
+      return `<li><div><strong>${action}</strong><small>${date.format(item.createdAt)}${unapplied.has(item.id) ? ' · Not applied' : settled.has(item.id) ? ' · Before current total' : ''}</small></div>
+        <div>${item.cents > 0 ? '+' : ''}${escapeText(recordAmount(item))}${original ? `<small>${escapeText(original)}</small>` : ''}</div></li>`;
+    }).join('')}</ul>
+  </details>`;
+}
+
 function openBudget() {
-  const currency = budgetCurrency();
-  budgetDialog.innerHTML = `${modalHead('budget-title', state.budget ? 'Edit monthly budget' : 'Set monthly budget')}
-    <form id="budget-form" data-currency="${currency ?? ''}">
-      <label class="detail-field">Monthly limit (${currency ? escapeText(currencySymbol(currency)) : 'currency unverified'})
-        <input id="budget-amount" type="text" inputmode="decimal" value="${state.budget ? state.budget / 100 : ''}" placeholder="35000" autocomplete="off" required autofocus>
-      </label>
-      <p class="form-error" id="budget-error" role="alert"></p>
-      ${button('Save budget', { symbol: 'check', style: 'primary', type: 'submit', classes: 'save-button' })}
-    </form>`;
+  renderBudgetEditor('edit');
   budgetDialog.showModal();
 }
 
-function saveBudget(event) {
+function renderBudgetEditor(mode) {
+  const currency = budgetCurrency();
+  const { total, unapplied } = budgetTotal(state);
+  const editing = mode === 'edit';
+  if (editing) budgetEditSnapshot = {
+    base: state.budget, settled: [...state.budgetSettledAdjustments].sort().join(','),
+    adjustmentIds: state.budgetAdjustments.map(item => item.id),
+  };
+  const historyOpen = budgetDialog.querySelector('.budget-adjustments')?.open;
+  const title = total === null ? 'Set monthly budget' : 'Edit monthly budget';
+  budgetDialog.innerHTML = `${modalHead('budget-title', title)}
+    ${total === null ? '' : `<div class="budget-modes" role="group" aria-label="Budget action">
+      ${Object.entries(budgetModes).map(([key, label]) => button(label, {
+        action: 'budget-mode', attributes: `data-mode="${key}" aria-pressed="${mode === key}"`,
+      })).join('')}
+    </div>`}
+    <form id="budget-form" data-mode="${mode}" data-currency="${currency ?? ''}">
+      <label class="detail-field">${editing ? 'Monthly limit' : 'Amount'} (${currency ? escapeText(currencySymbol(currency)) : 'currency unverified'})
+        <input id="budget-amount" type="text" inputmode="decimal" value="${editing && total !== null ? total / 100 : ''}" autocomplete="off" required autofocus>
+      </label>
+      ${!editing ? `<p class="feature-note">${currency ? 'Adjusts your monthly limit and remaining budget.' : 'Verify the original budget currency before adjusting funds.'}</p>` : ''}
+      <p class="form-error" id="budget-error" role="alert"></p>
+      ${button(editing ? 'Save budget' : mode === 'add' ? 'Add to budget' : 'Deduct from budget', { symbol: 'check', style: 'primary', type: 'submit', classes: 'save-button' })}
+    </form>
+    ${budgetHistory(unapplied)}`;
+  const details = budgetDialog.querySelector('.budget-adjustments');
+  if (details && historyOpen) details.open = true;
+}
+
+async function saveBudget(event) {
   event.preventDefault();
-  const input = $('#budget-amount');
-  const budget = parseAmount(input.value.trim());
-  const currency = event.target.dataset.currency || null;
-  if (!budget) {
-    $('#budget-error').textContent = `Enter a monthly limit from ${amount(1, false, currency ?? displayCurrency())} to ${amount(999999999, false, currency ?? displayCurrency())}.`;
+  const key = activeKey;
+  const form = event.target;
+  const mode = form.dataset.mode;
+  const snapshot = budgetEditSnapshot;
+  const currency = form.dataset.currency || null;
+  const input = form.querySelector('#budget-amount');
+  const raw = input.value.trim();
+  const entered = raw.startsWith('.') ? '0' + raw : raw;
+  const cents = parseAmount(entered);
+  const fail = message => {
+    form.querySelector('#budget-error').textContent = message;
     input.focus();
-    return;
+  };
+  if (!cents && !(mode === 'edit' && /^0{1,7}(?:\.0{0,2})?$/.test(entered))) {
+    return fail(mode === 'edit' ? 'Enter a valid monthly limit of zero or more.' : 'Enter a positive amount with up to two decimal places.');
   }
-  if (!commit({ budget, budgetCurrency: currency, sampleBudget: false })) return;
-  audio('save');
-  budgetDialog.close();
-  refreshPage();
-  $('[data-action="budget-edit"]')?.focus({ preventScroll: true });
-  notify('Budget saved');
+  const submit = form.querySelector('[type="submit"]');
+  if (!key || submit.disabled) return;
+  submit.disabled = true;
+  const save = () => {
+    if (activeKey !== key || !budgetDialog.open || !form.isConnected) return;
+    state = readState(toDay(), key);
+    if (currency !== budgetCurrency()) return fail('The budget currency changed. Close the editor and try again.');
+    let change;
+    if (mode === 'edit') {
+      if (snapshot.base !== state.budget || snapshot.settled !== [...state.budgetSettledAdjustments].sort().join(',')) {
+        return fail('The total budget changed. Close the editor and try again.');
+      }
+      change = { budget: cents, budgetCurrency: currency, sampleBudget: false,
+        budgetSettledAdjustments: [...new Set([...state.budgetSettledAdjustments, ...snapshot.adjustmentIds])] };
+    } else {
+      const { total } = budgetTotal(state);
+      if (total === null || !currency) return fail('Set a budget and verify its currency before adjusting funds.');
+      if (mode === 'deduct' && cents > total) return fail('The deduction cannot exceed the total budget.');
+      if (mode === 'add' && !Number.isSafeInteger(total + cents)) return fail('That total exceeds the supported budget limit.');
+      const history = state.budgetAdjustments;
+      change = { budgetCurrency: currency, sampleBudget: false, budgetAdjustments: [...history, {
+        id: crypto.randomUUID(), currency, cents: mode === 'add' ? cents : -cents,
+        createdAt: Math.max(Date.now(), (history.at(-1)?.createdAt ?? 0) + 1),
+      }] };
+    }
+    if (!commit(change)) return;
+    audio('save');
+    budgetDialog.close();
+    refreshPage();
+    $('[data-action="budget-edit"]')?.focus({ preventScroll: true });
+    notify(mode === 'edit' ? 'Budget saved' : mode === 'add' ? 'Funds added' : 'Funds deducted');
+  };
+  try {
+    if (navigator.locks) await navigator.locks.request('outflow-records:' + key, save);
+    else save();
+  } catch {
+    if (form.isConnected && budgetDialog.open) fail('Could not save the budget. Try again.');
+  } finally { submit.disabled = false; }
 }
 
 function renderSettings() {
@@ -1016,6 +1109,10 @@ const actions = {
   'show-all-categories': () => showTransactions(),
   'clear-period': () => { activity.period = ''; renderTransactions(); $('#transaction-search').focus(); },
   'budget-edit': () => openBudget(),
+  'budget-mode': control => {
+    renderBudgetEditor(control.dataset.mode);
+    $('#budget-amount').focus();
+  },
   'currency-open': openCurrencyPicker,
   'currency-select': control => saveCurrency(control.dataset.code),
   'currency-review': openLegacyReview,
@@ -1083,7 +1180,7 @@ document.addEventListener('click', event => {
 
 document.addEventListener('submit', event => {
   if (event.target.id === 'expense-form') saveExpense(event);
-  if (event.target.id === 'budget-form') saveBudget(event);
+  if (event.target.id === 'budget-form') void saveBudget(event);
 });
 
 document.addEventListener('input', event => {
