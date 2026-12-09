@@ -1,3 +1,4 @@
+import { animateMotion, animateTransactionUpdate, enter, leave, motionTiming } from './motion.js?v=27';
 import { budgetTotal } from './budget.js?v=26';
 import supabaseConfig from './supabase-config.js?v=11';
 import { createCloud } from './cloud.js?v=26';
@@ -108,9 +109,10 @@ function money(slug, value, options = {}) {
   }
 
   const start = performance.now();
+  const { duration } = motionTiming('slow');
   const initial = previous.current;
   function draw(now) {
-    const progress = Math.min(1, (now - start) / 430);
+    const progress = Math.min(1, (now - start) / duration);
     next.current = initial + (value - initial) * (1 - (1 - progress) ** 3);
     el.textContent = amount(next.current, decimals);
     if (progress < 1 && el.isConnected) next.frame = requestAnimationFrame(draw);
@@ -524,7 +526,7 @@ function updateOverview(animate = false, scope = "all") {
     const trend = during(state.records, period.start, period.end).filter(isExpense);
     renderChart(timeline);
     const categoriesChanged = renderCategorySummary(trend, period.cents, period.count);
-    if (categoriesChanged && animate && !reducedMotion.matches) $('#category-summary').animate([{ opacity: .65 }, { opacity: 1 }], { duration: 260 });
+    if (categoriesChanged && animate) animateMotion($('#category-summary'), [{ opacity: .65 }, { opacity: 1 }]);
   }
   if (scope !== "all") return;
   updateMarkup($('#recent'), transactionRows([...state.records].sort(descending).slice(0, 3)));
@@ -540,7 +542,7 @@ function updateOverview(animate = false, scope = "all") {
   const oldWidth = budget.querySelector('.budget-meter span')?.style.width;
   const budgetChanged = updateMarkup(budget, budgetCard(today, false, true));
   const meter = budget.querySelector('.budget-meter span');
-  if (budgetChanged && animate && oldWidth && meter && !reducedMotion.matches) meter.animate([{ width: oldWidth }, { width: meter.style.width }], { duration: 340, easing: 'ease-out' });
+  if (budgetChanged && animate && oldWidth && meter) animateMotion(meter, [{ width: oldWidth }, { width: meter.style.width }], 'slow');
   money('remaining', budgetStats(today).remaining);
 }
 
@@ -709,15 +711,25 @@ function budgetCard(today, full = false, compact = false) {
 
 }
 
-function renderBudget() {
+function renderBudget(animate = true) {
   const today = toDay();
-  const { records, remaining } = budgetStats(today);
-  view.innerHTML = `<div class="split budget-page">
-    <section class="panel budget-panel budget-main">${budgetCard(today, true)}</section>
-    <section class="panel categories-panel">${panelHeader('This month by category')}<div id="category-summary"></div></section>
-  </div>`;
-  money('remaining', remaining);
-  renderCategorySummary(records, sum(records));
+  const { records, remaining, spent } = budgetStats(today);
+  if (!view.querySelector('.budget-page')) {
+    view.innerHTML = `<div class="split budget-page">
+      <section class="panel budget-panel budget-main"></section>
+      <section class="panel categories-panel">${panelHeader('This month by category')}<div id="category-summary"></div></section>
+    </div>`;
+  }
+  const panel = $('.budget-main');
+  const figure = panel.querySelector('[data-money="remaining"]');
+  const oldWidth = panel.querySelector('.budget-meter span')?.style.width;
+  if (updateMarkup(panel, budgetCard(today, true))) {
+    if (figure) panel.querySelector('[data-money="remaining"]')?.replaceWith(figure);
+    const meter = panel.querySelector('.budget-meter span');
+    if (animate && oldWidth && meter) animateMotion(meter, [{ width: oldWidth }, { width: meter.style.width }], 'slow');
+  }
+  money('remaining', remaining, { animate });
+  renderCategorySummary(records, spent);
 }
 
 function renderPage(transition = false) {
@@ -738,7 +750,7 @@ function renderPage(transition = false) {
   if (page === 'recurring') recurring.render();
   features.renderers[page]?.();
   if (transition && changed) {
-    if (!reducedMotion.matches) view.animate([{ opacity: 0.6, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 270, easing: 'cubic-bezier(.2,.75,.25,1)' });
+    enter(view);
     window.scrollTo(0, 0);
     focusView();
   }
@@ -754,7 +766,7 @@ function refreshPage(animate = true) {
   applyCurrency();
   if (currentPage() === 'overview') updateOverview(animate);
   else if (currentPage() === 'transactions') updateLedger();
-  else if (currentPage() === 'budget') renderBudget();
+  else if (currentPage() === 'budget') renderBudget(animate);
   else if (currentPage() === 'recurring') recurring.render();
   else features.renderers[currentPage()]?.();
   renderMeta(currentPage());
@@ -871,7 +883,7 @@ function saveExpense(event) {
   if (!commit({ records, lastCategory: draft.category })) return;
   audio('save');
   expenseDialog.close();
-  refreshPage();
+  animateTransactionUpdate(view, refreshPage);
   notify(edit?.direction === 'deposit' ? 'Deposit updated' : edit ? 'Expense updated' : 'Expense saved');
 }
 
@@ -1028,7 +1040,7 @@ function syncRecurring() {
     if (activeKey !== key) return;
     state = readState(toDay(), key);
     const changes = collectDue(state, toDay());
-    if (changes && commit(changes) && !document.querySelector('dialog[open]')) refreshPage();
+    if (changes && commit(changes) && !document.querySelector('dialog[open]')) animateTransactionUpdate(view, refreshPage);
   };
   if (navigator.locks) void navigator.locks.request('outflow-records:' + key, run);
   else run();
@@ -1045,7 +1057,7 @@ const statementImport = createStatementImport({
       const fresh = incoming.filter(record => !keys.has(record.statementKey));
       if (!fresh.length) return 0;
       if (!commit({ records: [...state.records, ...fresh] })) return null;
-      refreshPage();
+      animateTransactionUpdate(view, refreshPage);
       return fresh.length;
     };
     return navigator.locks ? navigator.locks.request('outflow-records:' + key, save) : save();
@@ -1063,10 +1075,11 @@ const actions = {
       ${button('Cancel', { action: 'cloud-cancel-migrate', style: 'quiet' })}
       ${button('Import local data', { action: 'cloud-confirm-migrate', style: 'primary' })}
     </div>`;
+    enter($('#cloud-migrate-confirm .confirmation'), 'fast');
     $('[data-action="cloud-cancel-migrate"]').focus();
   },
   'cloud-cancel-migrate': () => {
-    $('#cloud-migrate-confirm').replaceChildren();
+    const prompt = $('#cloud-migrate-confirm .confirmation'); leave(prompt, () => prompt.remove());
     $('[data-action="cloud-migrate"]').focus();
   },
   'cloud-confirm-migrate': async control => {
@@ -1111,6 +1124,7 @@ const actions = {
   'budget-edit': () => openBudget(),
   'budget-mode': control => {
     renderBudgetEditor(control.dataset.mode);
+    enter($('#budget-form'), 'fast');
     $('#budget-amount').focus();
   },
   'currency-open': openCurrencyPicker,
@@ -1129,22 +1143,24 @@ const actions = {
   delete: () => {
     $('#delete-confirm').innerHTML = `<div class="confirmation"><p>Delete this expense?</p>
       ${button('Cancel', { action: 'cancel-delete', style: 'quiet' })}${button('Delete expense', { action: 'confirm-delete', style: 'destructive' })}</div>`;
+    enter($('#delete-confirm .confirmation'), 'fast');
     $('[data-action="cancel-delete"]').focus();
   },
-  'cancel-delete': () => { $('#delete-confirm').replaceChildren(); $('[data-action="delete"]').focus(); },
+  'cancel-delete': () => { const prompt = $('#delete-confirm .confirmation'); leave(prompt, () => prompt.remove()); $('[data-action="delete"]').focus(); },
   'confirm-delete': () => {
     if (!commit({ records: state.records.filter(record => record.id !== draft.record.id) })) return;
     expenseDialog.close();
-    refreshPage();
+    animateTransactionUpdate(view, refreshPage);
     focusView();
     notify('Expense deleted');
   },
   'clear-samples': () => {
     $('#sample-confirm').innerHTML = `<div class="confirmation"><p>Remove the sample data?</p>
       ${button('Cancel', { action: 'cancel-clear', style: 'quiet' })}${button('Remove', { action: 'confirm-clear', style: 'destructive' })}</div>`;
+    enter($('#sample-confirm .confirmation'), 'fast');
     $('[data-action="cancel-clear"]').focus();
   },
-  'cancel-clear': () => { $('#sample-confirm').replaceChildren(); $('[data-action="clear-samples"]').focus(); },
+  'cancel-clear': () => { const prompt = $('#sample-confirm .confirmation'); leave(prompt, () => prompt.remove()); $('[data-action="clear-samples"]').focus(); },
   'confirm-clear': () => {
     if (!commit({ records: state.records.filter(record => !record.sample), budget: state.sampleBudget ? null : state.budget, sampleBudget: false })) return;
     refreshPage();
@@ -1222,10 +1238,10 @@ document.addEventListener('keydown', event => {
   const isField = target.matches?.('input, select, textarea, [contenteditable="true"]');
   if (expenseDialog.open && keys.includes(event.key) && (!isField || target.id === 'expense-amount')) {
     if (target.id !== 'expense-amount') event.preventDefault();
-    if (expenseDialog.querySelector('#delete-confirm').childElementCount) return;
+    if (expenseDialog.querySelector('#delete-confirm .confirmation:not([inert])')) return;
     if (target.id !== 'expense-amount') keypad(event.key);
     const key = [...expenseDialog.querySelectorAll('[data-key]')].find(control => control.dataset.key === event.key);
-    if (key && !reducedMotion.matches) key.animate([{ transform: 'translateY(1px)', opacity: .76 }, {}], { duration: 150 });
+    if (key) animateMotion(key, [{ scale: .97 }, { scale: 1 }], 'fast');
   } else if (!document.querySelector('dialog[open]') && !isField && event.key.toLowerCase() === 'n') {
     event.preventDefault();
     audio();
@@ -1315,6 +1331,7 @@ if (supabaseConfig) {
     alternative.textContent = mode === 'signin' ? 'Create account' : mode === 'recovery' ? 'Cancel recovery' : 'Back to sign in';
     forgot.hidden = mode !== 'signin';
     message.textContent = '';
+    enter(form, 'fast');
   }
 
   async function runAuth(operation) {

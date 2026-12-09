@@ -23,10 +23,8 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   box-shadow: none;
-  transition: transform 85ms ease, box-shadow 85ms ease, background-color 120ms ease;
 }
 .tool-link:hover { background: var(--surface); }
-.tool-link:active { transform: translate(2px, 2px); box-shadow: none; }
 .feature-stack { display: grid; gap: 16px; }
 .feature-toolbar, .feature-actions {
   display: flex;
@@ -101,7 +99,6 @@
   font-size: .87rem;
   font-weight: 560;
   box-shadow: none;
-  transition: transform 85ms ease, box-shadow 85ms ease;
 }
 .calendar-day.clear, .calendar-legend .clear { background: var(--surface) var(--pattern-diagonal); }
 .calendar-day.clear span {
@@ -119,7 +116,6 @@
   .calendar-day[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
 .calendar-day:hover:not(:disabled) { filter: contrast(.84); }
-.calendar-day:active:not(:disabled) { transform: translate(1px, 2px); box-shadow: none; }
 .calendar-day.untracked { color: #757575; border-color: var(--rule); background: var(--canvas); box-shadow: none; cursor: default; font-weight: 600; }
 .calendar-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .76rem; color: var(--muted); font-weight: 560; }
 .calendar-legend span { display: inline-flex; gap: 5px; align-items: center; }
@@ -137,12 +133,10 @@
   font-weight: 560;
 }
 .milestone-chip.unlocked { background: var(--ink); color: var(--inverse); border-color: var(--ink); }
-.milestone-animate { animation: milestone-click 540ms cubic-bezier(.2,.7,.24,1) both; }
-@keyframes milestone-click {
-  0% { transform: translate(2px, 3px); box-shadow: none; }
-  35% { transform: translateY(-2px); box-shadow: none; }
-  72% { transform: translate(0,1px); box-shadow: none; }
-  100% { transform: none; box-shadow: none; }
+.milestone-animate { animation: milestone-settle var(--motion-slow) var(--motion-ease) both; }
+@keyframes milestone-settle {
+  from { opacity: .72; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
 }
 
 .goals-grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 15px; }
@@ -156,7 +150,7 @@
 .goal-total > span { font-size: .87rem; color: var(--muted); }
 .goal-meter { height: 16px; margin: 8px 0 6px; }
 .goal-meter span { width: var(--goal-progress); }
-.goal-card.progress-updated .goal-meter span { animation: goal-fill 420ms cubic-bezier(.22,.75,.34,1) both; }
+.goal-card.progress-updated .goal-meter span { animation: goal-fill var(--motion-slow) var(--motion-ease) both; }
 @keyframes goal-fill { from { width: var(--previous-progress, var(--goal-progress)); } to { width: var(--goal-progress); } }
 .goal-progress-label { font-size: .84rem; font-weight: 560; }
 .goal-numbers { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; border-top: 1px solid var(--rule); padding-top: 10px; margin: 10px 0; }

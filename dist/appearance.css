@@ -10,7 +10,7 @@
 @property --inverse { syntax: "<color>"; inherits: true; initial-value: #fff; }
 
 @media (prefers-reduced-motion: no-preference) {
-  :root.theme-ready { transition: --ink 250ms ease, --canvas 250ms ease, --rail 250ms ease, --panel 250ms ease, --surface 250ms ease, --panel-raised 250ms ease, --line 250ms ease, --rule 250ms ease, --muted 250ms ease, --inverse 250ms ease, --hero-face 250ms ease, --hero-text 250ms ease; }
+  :root.theme-ready { transition: --ink var(--motion-normal) var(--motion-ease), --canvas var(--motion-normal) var(--motion-ease), --rail var(--motion-normal) var(--motion-ease), --panel var(--motion-normal) var(--motion-ease), --surface var(--motion-normal) var(--motion-ease), --panel-raised var(--motion-normal) var(--motion-ease), --line var(--motion-normal) var(--motion-ease), --rule var(--motion-normal) var(--motion-ease), --muted var(--motion-normal) var(--motion-ease), --inverse var(--motion-normal) var(--motion-ease), --hero-face var(--motion-normal) var(--motion-ease), --hero-text var(--motion-normal) var(--motion-ease); }
 }
 
 :root[data-theme="dark"] {
@@ -75,7 +75,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  transition: transform 250ms ease, opacity 250ms ease;
+  transition: transform var(--motion-normal) var(--motion-ease), opacity var(--motion-normal) var(--motion-ease);
 }
 .theme-sun { opacity: 0; transform: translateY(14px) rotate(35deg); }
 [data-theme="dark"] .theme-sun { opacity: 1; transform: none; }
@@ -95,9 +95,8 @@
   background: var(--panel);
   box-shadow: 0 12px 36px rgb(0 0 0 / 24%);
 }
-.currency-picker:popover-open { animation: settle-in 170ms ease-out both; }
 .currency-picker h2 { font-size: 1rem; font-weight: 600; }
-#currency-search {
+:is(#currency-search, [data-motion-id="currency-search"]) {
   display: block;
   width: 100%;
   min-height: 40px;
@@ -125,7 +124,6 @@
   text-align: left;
 }
 .currency-option:hover, .currency-option[aria-pressed="true"] { background: var(--panel-raised); }
-.currency-option:active { transform: translateY(1px); }
 .currency-symbol { text-align: center; font-weight: 650; font-size: .8rem; }
 .currency-name { font-size: .8rem; }
 .currency-name small { display: block; color: var(--muted); }

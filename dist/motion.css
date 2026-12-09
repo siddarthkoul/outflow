@@ -1,0 +1,134 @@
+:root {
+  --motion-fast: 150ms;
+  --motion-normal: 220ms;
+  --motion-slow: 300ms;
+  --motion-ease: cubic-bezier(.22, 1, .36, 1);
+  --motion-exit: cubic-bezier(.4, 0, 1, 1);
+}
+
+.dialog, .currency-picker {
+  opacity: 0;
+  translate: 0 6px;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--motion-exit),
+    translate var(--motion-fast) var(--motion-exit), scale var(--motion-fast) var(--motion-exit),
+    display var(--motion-fast) allow-discrete, overlay var(--motion-fast) allow-discrete;
+}
+.dialog { scale: .96; }
+.dialog[open], .currency-picker:popover-open {
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+  pointer-events: auto;
+  transition-duration: var(--motion-normal);
+  transition-timing-function: var(--motion-ease);
+}
+.dialog::backdrop {
+  opacity: 0;
+  pointer-events: none;
+  backdrop-filter: blur(0);
+  transition: opacity var(--motion-fast) var(--motion-exit), backdrop-filter var(--motion-fast) var(--motion-exit),
+    display var(--motion-fast) allow-discrete, overlay var(--motion-fast) allow-discrete;
+}
+.dialog[open]::backdrop {
+  opacity: 1;
+  pointer-events: auto;
+  backdrop-filter: blur(3px);
+  transition-duration: var(--motion-normal);
+  transition-timing-function: var(--motion-ease);
+}
+@starting-style {
+  .dialog[open] { opacity: 0; translate: 0 6px; scale: .96; }
+  .currency-picker:popover-open { opacity: 0; translate: 0 5px; }
+  .dialog[open]::backdrop { opacity: 0; backdrop-filter: blur(0); }
+}
+
+:where(.toast, .chart-tooltip) {
+  opacity: 0;
+  translate: 0 4px;
+  transition: opacity var(--motion-fast) var(--motion-ease), translate var(--motion-fast) var(--motion-ease),
+    display var(--motion-fast) allow-discrete;
+}
+:where(.toast, .chart-tooltip).visible { opacity: 1; translate: 0 0; }
+@starting-style {
+  :where(.toast, .chart-tooltip).visible { opacity: 0; translate: 0 4px; }
+}
+
+:is(.key-button, .nav-link, .text-link, .tool-link, .category-choice, .category-row, .transaction,
+    .ranges button, .sample-tag, .calendar-day, .currency-option) {
+  transition: scale var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
+}
+:is(.key-button, .nav-link, .text-link, .tool-link, .category-choice, .category-row, .transaction,
+    .ranges button, .sample-tag, .calendar-day, .currency-option):active:not(:disabled) {
+  transform: none;
+  scale: .98;
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.overview-grid, .budget-page, .feature-stack) .panel {
+    transition: border-color var(--motion-normal) var(--motion-ease);
+  }
+  :is(.overview-grid, .budget-page, .feature-stack) .panel:hover {
+    border-color: color-mix(in srgb, var(--line), var(--ink) 14%);
+  }
+}
+
+@supports selector(details::details-content) {
+  details::details-content {
+    interpolate-size: allow-keywords;
+    block-size: 0;
+    overflow: clip;
+    opacity: 0;
+    transition: block-size var(--motion-normal) var(--motion-ease),
+      opacity var(--motion-fast) var(--motion-ease), content-visibility var(--motion-normal) allow-discrete;
+  }
+  details[open]::details-content { block-size: auto; opacity: 1; }
+}
+
+.transaction-exit {
+  position: fixed;
+  z-index: 3;
+  pointer-events: none;
+  background: var(--panel);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-fast: 0ms; --motion-normal: 0ms; --motion-slow: 0ms; }
+  :is(.key-button, .nav-link, .text-link, .tool-link, .category-choice, .category-row, .transaction,
+      .ranges button, .sample-tag, .calendar-day, .currency-option):active:not(:disabled) { scale: 1; }
+}
+
+.motion-exit-layer { position: fixed; inset: 0; z-index: 100; pointer-events: none; }
+.motion-exit-backdrop { position: absolute; inset: 0; }
+.motion-exit-layer .motion-exit-copy {
+  position: absolute;
+  inset: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  opacity: 1;
+  scale: 1;
+  translate: none;
+  transition: none;
+  pointer-events: none;
+}
+@supports not (overlay: auto) {
+  .dialog[open] { animation: motion-dialog-enter var(--motion-normal) var(--motion-ease); }
+  .dialog[open]::backdrop { animation: motion-backdrop-enter var(--motion-normal) var(--motion-ease); }
+  .currency-picker:popover-open { animation: motion-popover-enter var(--motion-normal) var(--motion-ease); }
+}
+@keyframes motion-dialog-enter {
+  from { opacity: 0; scale: .96; translate: 0 6px; }
+}
+@keyframes motion-backdrop-enter {
+  from { opacity: 0; }
+}
+@keyframes motion-popover-enter {
+  from { opacity: 0; translate: 0 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog, .dialog::backdrop, .currency-picker, .toast, .chart-tooltip {
+    animation: none !important;
+    transition: none !important;
+  }
+}
