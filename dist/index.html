@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="app-starting">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -9,9 +9,27 @@
   <link rel="icon" href="./assets/mark.svg?v=17" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/icon-180.png">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=28">
+  <style>
+    #app-launch { display: none; }
+    .app-starting #app-launch {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: 14px;
+      background: #f6f6f8;
+      color: #242428;
+      font: 500 14px system-ui, sans-serif;
+    }
+    .app-starting[data-theme="dark"] #app-launch { background: #000; color: #fafafa; }
+    [data-theme="dark"] #app-launch img { filter: invert(1); }
+    html.app-starting :is(.shell, .cloud-auth, .skip-link) { display: none; }
+  </style>
+  <link rel="stylesheet" href="./styles.css?v=38">
   <link rel="stylesheet" href="./features.css?v=27">
-  <link rel="stylesheet" href="./overview.css?v=26">
+  <link rel="stylesheet" href="./overview.css?v=32">
   <link rel="stylesheet" href="./statement-import.css">
   <link rel="stylesheet" href="./cloud.css?v=27">
   <script>
@@ -24,11 +42,26 @@
       }
     } catch { /* Use the light defaults when storage is unavailable. */ }
   </script>
-  <link rel="stylesheet" href="./appearance.css?v=27">
+  <link rel="stylesheet" href="./appearance.css?v=32">
   <link rel="stylesheet" href="./motion.css?v=27">
-  <script type="module" src="./app.js?v=27"></script>
+  <link rel="stylesheet" href="./effects.css?v=41">
+  <script type="module" src="./app.js?v=42"></script>
 </head>
 <body>
+  <div id="app-launch">
+    <img src="./assets/brand.svg" alt="OUTFLOW" width="155" height="25">
+    <span id="app-launch-status" role="status">Opening OUTFLOW…</span>
+    <button type="button" class="key-button" id="app-launch-retry" hidden>Reload OUTFLOW</button>
+  </div>
+  <script>
+    const launchRetry = document.getElementById('app-launch-retry');
+    launchRetry.addEventListener('click', () => location.reload());
+    window.setTimeout(() => {
+      if (!document.documentElement.classList.contains('app-starting')) return;
+      document.getElementById('app-launch-status').textContent = 'OUTFLOW is taking longer than expected.';
+      launchRetry.hidden = false;
+    }, 8000);
+  </script>
   <a class="skip-link" href="#workspace">Skip to spending</a>
   <main class="cloud-auth">
     <section class="panel" aria-labelledby="cloud-auth-title">
@@ -63,6 +96,10 @@
       </a>
       <nav class="nav" id="navigation" aria-label="Main"></nav>
       <nav class="nav tools-navigation" id="tools-navigation" aria-label="Outflow tools"></nav>
+      <div class="flo-dock">
+        <span id="flo-note" role="status"></span>
+        <button id="flo" class="flo" type="button" aria-label="Say hello to Flo"></button>
+      </div>
       <div class="rail-foot" id="rail-settings"></div>
     </aside>
     <main class="workspace" id="workspace">
@@ -89,6 +126,16 @@
     <input id="currency-search" type="search" placeholder="Search currencies" aria-label="Search currencies">
     <div id="currency-options" class="currency-options"></div>
   </section>
+  <dialog id="command-palette" class="dialog command-palette" aria-labelledby="command-title">
+    <header class="dialog-head"><h2 id="command-title">Command palette</h2>
+      <button type="button" class="key-button icon-button" data-action="close" aria-label="Close command palette">×</button>
+    </header>
+    <label class="detail-field"><span class="sr-only">Search commands and transactions</span>
+      <input type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="command-results"
+        placeholder="Search commands or transactions" autocomplete="off" autofocus>
+    </label>
+    <div id="command-results" role="listbox" aria-label="Commands and transactions"></div>
+  </dialog>
   <dialog id="currency-legacy" class="dialog compact-dialog" aria-labelledby="currency-legacy-title"></dialog>
   <dialog id="expense-dialog" class="dialog expense-dialog" aria-labelledby="expense-title"></dialog>
   <dialog id="budget-dialog" class="dialog compact-dialog" aria-labelledby="budget-title"></dialog>

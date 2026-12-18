@@ -26,9 +26,25 @@ const isStatic = path => !path.split('/').some(part => part.startsWith('.')) &&
 const files = (await readdir('dist')).filter(isStatic);
 for (const name of files) await cp(`dist/${name}`, `build/${name}`, { recursive: true, filter: isStatic });
 await writeFile('build/supabase-config.js', `export default ${JSON.stringify(config)};\n`);
-await build({
-  stdin: { contents: "export { createClient } from '@supabase/supabase-js';", resolveDir: process.cwd() },
-  bundle: true, minify: true, format: 'esm', platform: 'browser', target: 'es2022',
-  outfile: 'build/assets/supabase-client.js',
-});
+const browserBuild = { bundle: true, minify: true, format: 'esm', platform: 'browser', target: 'es2022' };
+await Promise.all([
+  build({
+    ...browserBuild,
+    entryPoints: ['dist/app.js'],
+    external: ['./supabase-config.js*', './assets/supabase-client.js', './vendor/pdfjs/pdf.min.mjs'],
+    outfile: 'build/app.js',
+  }),
+  build({
+    ...browserBuild,
+    stdin: { contents: "export { createClient } from '@supabase/supabase-js';", resolveDir: process.cwd() },
+    outfile: 'build/assets/supabase-client.js',
+  }),
+]);
+if (config) {
+  const html = await readFile('build/index.html', 'utf8');
+  await writeFile('build/index.html', html.replace(
+    '<script type="module" src="./app.js',
+    '<link rel="modulepreload" href="./assets/supabase-client.js">\n  <script type="module" src="./app.js',
+  ));
+}
 console.log(config ? 'Built OUTFLOW with Supabase enabled.' : 'Built OUTFLOW in local mode.');

@@ -1,6 +1,7 @@
+import { labOptions, readLabs } from './labs.js?v=29';
 import { isBudgetAdjustment, orderedBudgetAdjustments } from './budget.js?v=26';
 import { inferredLegacyAmounts } from './currency-migration.js?v=26';
-import { categories } from './model.js?v=26';
+import { categories } from './model.js?v=29';
 
 const settingKeys = ['sound', 'volume', 'days', 'totalDays', 'lastCategory', 'trackingStart', 'celebratedStreak', 'appearance', 'currency'];
 const canonical = value => Array.isArray(value) ? value.map(canonical) :
@@ -43,6 +44,7 @@ export async function encodeState(state) {
   for (const key of settingKeys) {
     if (!['appearance', 'currency'].includes(key) || state[key]) put('setting', key, { value: state[key] });
   }
+  for (const [key, value] of Object.entries(readLabs(state.labs))) put('setting', 'lab-' + key, { value });
   if (state.dashboard) put('dashboard', 'overview', { layout: state.dashboard });
   return items;
 }
@@ -72,7 +74,7 @@ export function applyChanges(items, changes) {
 }
 
 export function decodeState(items, defaults) {
-  const state = { ...defaults, records: [], goals: [], recurring: [], budget: null, budgetAdjustments: [], budgetSettledAdjustments: [], dashboard: null, sampleBudget: false };
+  const state = { ...defaults, records: [], goals: [], recurring: [], budget: null, budgetAdjustments: [], budgetSettledAdjustments: [], labs: {}, dashboard: null, sampleBudget: false };
   const contributions = new Map();
   for (const item of items.values()) {
     if (!item.payload) continue;
@@ -95,6 +97,8 @@ export function decodeState(items, defaults) {
     }
     const name = key.slice('setting:'.length);
     if (collection === 'setting' && settingKeys.includes(name)) state[name] = payload.value;
+    if (collection === 'setting' && name.startsWith('lab-') && Object.hasOwn(labOptions, name.slice(4)) &&
+        typeof payload.value === 'boolean') state.labs[name.slice(4)] = payload.value;
   }
   state.budgetAdjustments = orderedBudgetAdjustments(state.budgetAdjustments);
   state.goals.sort((a, b) => a.position - b.position);

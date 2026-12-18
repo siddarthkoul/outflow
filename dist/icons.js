@@ -1,4 +1,5 @@
 const paths = {
+  rocket: '<path d="M8 13c1-5 5-8 11-8 0 6-3 10-8 11l-3-3Zm0 0H5l-2 4 5-1m3 0v3l-4 2 1-5m5-6h.01" stroke-linecap="round" stroke-linejoin="round"/>',
   upload: '<path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/>',
   grip: '<path d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" stroke-width="3"/>',
   up: '<path d="m6 15 6-7 6 7"/>',

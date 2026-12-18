@@ -1,5 +1,5 @@
 import { convert, convertedRecord, sourceCurrency } from './currency.js?v=23';
-import { fromDay, isExpense, shiftDay, sum, toDay } from './model.js?v=26';
+import { fromDay, isExpense, shiftDay, sum, toDay } from './model.js?v=29';
 
 const calendarOrdinal = day => {
   const [year, month, date] = day.split('-').map(Number);

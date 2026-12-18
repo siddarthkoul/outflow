@@ -34,9 +34,9 @@
 
 :root[data-theme="dark"] { --hero-face: #ececea; --hero-text: #242428; }
 .total-card { background: var(--hero-face); border-color: var(--hero-face); color: var(--hero-text); }
-[data-theme="dark"] .total-card .total-art i { background: #2424280c; }
-[data-theme="dark"] .total-card .total-art i:nth-child(2) { background: #24242812; }
-[data-theme="dark"] .total-card .total-art i:nth-child(3) { background: #24242816; }
+[data-theme="dark"] .total-card .total-art path { fill: #2424280c; }
+[data-theme="dark"] .total-card .total-art path:nth-child(2) { fill: #24242812; }
+[data-theme="dark"] .total-card .total-art path:nth-child(3) { fill: #24242816; }
 [data-theme="dark"] .total-card .ranges { background: #d9d9d7; }
 [data-theme="dark"] .total-card .ranges::before { background: #303030; }
 [data-theme="dark"] .total-card .ranges button { color: #242428; }

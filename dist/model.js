@@ -1,3 +1,4 @@
+import { readLabs } from './labs.js?v=29';
 import { orderedBudgetAdjustments } from './budget.js?v=26';
 import { convertedRecord, validCurrency } from './currency.js?v=23';
 export { amount } from './currency.js?v=23';
@@ -130,6 +131,7 @@ export function readState(today, key = storageKey) {
         sampleBudget: saved.sampleBudget === true,
         sound: saved.sound !== false,
         currency: validCurrency(saved.currency) ? saved.currency : null,
+        labs: readLabs(saved.labs),
         appearance: ['light', 'dark', 'system'].includes(saved.appearance) ? saved.appearance : null,
         volume: Number.isFinite(saved.volume) ? Math.max(0, Math.min(100, saved.volume)) : 28,
         totalDays: [7, 30, 90].includes(saved.totalDays) ? saved.totalDays : 7,
@@ -145,6 +147,6 @@ export function readState(today, key = storageKey) {
   return {
     records: key === storageKey ? demoRecords(today) : [], budget: key === storageKey ? 3500000 : null, sampleBudget: key === storageKey, sound: true, volume: 28, days: 30, totalDays: 7, recurring: [], lastCategory: null,
     budgetAdjustments: [], budgetSettledAdjustments: [],
-    budgetCurrency: key === storageKey ? 'INR' : null, currency: null, appearance: null, dashboard: null, trackingStart: today, celebratedStreak: 0, goals: [],
+    budgetCurrency: key === storageKey ? 'INR' : null, currency: null, labs: {}, appearance: null, dashboard: null, trackingStart: today, celebratedStreak: 0, goals: [],
   };
 }

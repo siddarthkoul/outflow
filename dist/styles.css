@@ -224,10 +224,15 @@ h1:focus { outline: none; }
 }
 .change-direction.up { transform: rotate(180deg); }
 
-.total-art { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
-.total-art i { position: absolute; border-radius: 50%; width: min(50%, 340px); aspect-ratio: 1; bottom: -104%; right: 1%; background: #48485312; }
-.total-art i:nth-child(2) { bottom: -80%; right: -10%; background: #48485316; }
-.total-art i:nth-child(3) { bottom: -102%; right: -19%; background: #48485319; }
+.total-art {
+  position: absolute;
+  inset: auto 0 0 auto;
+  width: 100%;
+  height: clamp(140px, 74%, 194px);
+  overflow: visible;
+  z-index: 0;
+  pointer-events: none;
+}
 
 .stat {
   --stat-key: var(--surface);

@@ -1,23 +1,26 @@
-import { animateMotion, animateTransactionUpdate, enter, leave, motionTiming } from './motion.js?v=27';
+import { createEffects } from './effects.js?v=30';
+import { createCommandPalette } from './command-palette.js?v=29';
+import { labOptions } from './labs.js?v=30';
+import { animateMotion, animateTransactionUpdate, enter, flyAmount, leave, motionTiming, rollAmount } from './motion.js?v=29';
 import { budgetTotal } from './budget.js?v=26';
 import supabaseConfig from './supabase-config.js?v=11';
-import { createCloud } from './cloud.js?v=26';
+import { createCloud } from './cloud.js?v=29';
 import { availableCurrencies, compactAmount, convert, currencySymbol, displayCurrency, exchangeRates,
   recordAmount, setCurrency, sourceCurrency, validCurrency } from './currency.js?v=23';
 import { inferredLegacyAmounts, legacyAmounts, tagLegacyAmounts } from './currency-migration.js?v=26';
 import { rateRefreshMs } from './rates.js?v=23';
-import { icon } from './icons.js?v=18';
+import { icon } from './icons.js?v=29';
 import {
   amount, categories, categoryFor, categoryTotals, chartCeiling,
   dayLabel, descending, during, fromDay, isDay, isExpense, monthLabel, parseAmount, readState,
   shiftDay, storageKey, sum, toDay, trackingStartFor,
-} from './model.js?v=26';
+} from './model.js?v=29';
 import { playSound } from './sound.js?v=11';
-import { createFeatures, featurePages } from './features.js?v=26';
+import { createFeatures, featurePages } from './features.js?v=29';
 
-import { createRecurring, collectDue } from './recurring.js?v=26';
-import { createStatementImport } from './statement-import.js?v=26';
-import { chartBuckets, compareCompletedPeriods, goalProgress, spendingTimeline, streakStats } from './insights.js?v=26';
+import { createRecurring, collectDue } from './recurring.js?v=29';
+import { createStatementImport } from './statement-import.js?v=29';
+import { chartBuckets, compareCompletedPeriods, goalProgress, spendingTimeline, streakStats } from './insights.js?v=29';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -51,6 +54,21 @@ const currentPage = () => {
 };
 const hasSamples = () => state.sampleBudget || state.records.some(record => record.sample);
 const audio = kind => { if (state.sound) playSound(kind, state.volume / 100); };
+
+const effects = createEffects({ getInsight() {
+  const today = toDay();
+  const records = state.records.filter(record => !record.sample);
+  const timeline = spendingTimeline(records, state.trackingStart, today);
+  const streak = streakStats(timeline);
+  if (streak.current > 1) return `${streak.current} completed days with no spending.`;
+  const period = timeline.period(shiftDay(today, -7), shiftDay(today, -1));
+  if (period.count === 7 && Number.isFinite(period.cents) && period.cents > 0) return `${amount(period.cents / 7)} per day over the last 7 completed days.`;
+  return '';
+} });
+
+function applyLabs() {
+  effects.apply(state.labs, Boolean(activeKey && !document.body.classList.contains('cloud-auth-required')));
+}
 
 function escapeText(value) {
   return String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -96,15 +114,29 @@ function money(slug, value, options = {}) {
   if (!el) return;
   const { animate = false, decimals = false } = options;
   const previous = moneyAnimation.get(el);
+  const final = amount(value, decimals);
+  if (animate && previous?.rolling && previous.current === value && previous.label === final) return;
   cancelAnimationFrame(previous?.frame);
   const next = { current: previous?.current ?? value, frame: 0 };
   moneyAnimation.set(el, next);
-  const final = amount(value, decimals);
   el.setAttribute('aria-label', Number.isFinite(value) ? final : 'Conversion unavailable');
   if (slug === 'total') el.classList.toggle('long-amount', final.length > 10);
   if (!animate || !previous || reducedMotion.matches || !Number.isFinite(value) || !Number.isFinite(previous.current) || previous.current === value) {
     next.current = value;
     if (el.textContent !== final) el.textContent = final;
+    return;
+  }
+
+  if (effects.motion('advanced')) {
+    next.current = value;
+    next.label = final;
+    next.rolling = true;
+    rollAmount(el, amount(previous.current, decimals), final, value > previous.current, () => {
+      if (moneyAnimation.get(el) === next) {
+        el.textContent = final;
+        next.rolling = false;
+      }
+    });
     return;
   }
 
@@ -238,7 +270,11 @@ function applyCurrency() {
     currencyPicker.hidePopover();
   }
   for (const control of document.querySelectorAll('[data-action="currency-open"]')) {
-    control.firstElementChild.textContent = symbol;
+    const glyph = control.firstElementChild;
+    if (glyph.textContent !== symbol) {
+      glyph.textContent = symbol;
+      if (effects.motion('advanced')) enter(glyph, 'fast');
+    }
     control.setAttribute('aria-label', labelText);
     control.title = labelText;
     control.classList.toggle('currency-code', symbol.length > 2);
@@ -295,6 +331,7 @@ function saveCurrency(code) {
   if ((state.currency ?? 'INR') !== code && !commit({ currency: code })) return;
   currencyPicker.hidePopover();
   refreshPage(false);
+  if (effects.motion('advanced')) enter(view, 'fast');
   currencyAnchor?.focus({ preventScroll: true });
 }
 
@@ -363,6 +400,7 @@ function renderShell(page) {
   });
   applyCurrency();
   renderMeta(page);
+  effects.context();
 }
 
 // Keep unchanged content mounted so browser scroll anchors survive background refreshes.
@@ -398,7 +436,11 @@ function renderOverview() {
         <div class="total-number" data-money="total"></div>
         <div class="hero-footer spending-comparison" id="spend-comparison"></div>
       </div>
-      <div class="total-art" aria-hidden="true"><i></i><i></i><i></i></div>
+      <svg class="total-art" viewBox="0 0 640 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <path d="M-112 62 C3 62 54 43 126 43 S239 52 320 52 S441 43 514 43 S667 62 784 62 V160 H-112 Z"/>
+        <path d="M-112 72 C3 72 54 53 126 53 S239 62 320 62 S441 53 514 53 S667 72 784 72 V160 H-112 Z"/>
+        <path d="M-112 82 C3 82 54 63 126 63 S239 72 320 72 S441 63 514 63 S667 82 784 82 V160 H-112 Z"/>
+      </svg>
     </section>`,
     average: `<section class="panel stat average">
       <span class="stat-icon">${icon('trend', 23)}</span>
@@ -466,7 +508,7 @@ function dashboardStreaks(timeline) {
   const days = Array.from({ length: 28 }, (_, index) => {
     const day = shiftDay(start, index);
     const status = timeline.status(day);
-    return `<span role="img" class="streak-preview-day ${status}" aria-label="${dayLabel(day)}, ${labels[status]}"
+    return `<span role="img" class="streak-preview-day ${status}" style="--tile-order:${index}" aria-label="${dayLabel(day)}, ${labels[status]}"
       title="${dayLabel(day)} · ${labels[status]}" ${day === today ? 'aria-current="date"' : ''}></span>`;
   });
   return `${panelHeader('No-spend streaks', '<a class="text-link" data-link="streaks" href="#streaks">View streaks</a>')}
@@ -531,13 +573,23 @@ function updateOverview(animate = false, scope = "all") {
   if (scope !== "all") return;
   updateMarkup($('#recent'), transactionRows([...state.records].sort(descending).slice(0, 3)));
   updateMarkup($('#widget-streaks'), dashboardStreaks(timeline));
-  updateMarkup($('#widget-savings'), panelHeader('Savings goals', '<a class="text-link" data-link="savings" href="#savings">View goals</a>') +
+  const goals = $('#widget-savings');
+  const previousGoalWidths = new Map([...goals.querySelectorAll('[data-preview-goal]')].map(meter =>
+    [meter.dataset.previewGoal, meter.firstElementChild.style.width]));
+  const goalsChanged = updateMarkup(goals, panelHeader('Savings goals', '<a class="text-link" data-link="savings" href="#savings">View goals</a>') +
     (state.goals.length ? `<ul class="widget-goals">${state.goals.slice(0, 3).map(goal => {
       const progress = goalProgress(goal, today);
       return `<li><div><div><strong>${escapeText(goal.name)}</strong><small>${monthLabel(goal.deadline)}</small></div><span>${amount(progress.saved)} / ${amount(progress.target)}</span></div>
-        <div class="widget-goal-progress"><div class="budget-meter" role="meter" aria-label="${escapeText(goal.name)}" aria-valuemin="0" aria-valuemax="100" ${progress.percentage === null ? 'aria-valuetext="Conversion unavailable"' : `aria-valuenow="${progress.percentage}"`}>
+        <div class="widget-goal-progress"><div class="budget-meter" data-preview-goal="${escapeText(goal.id)}" role="meter" aria-label="${escapeText(goal.name)}" aria-valuemin="0" aria-valuemax="100" ${progress.percentage === null ? 'aria-valuetext="Conversion unavailable"' : `aria-valuenow="${progress.percentage}"`}>
           <span style="width:${progress.percentage ?? 0}%"></span></div><span>${progress.percentage === null ? '—' : progress.percentage + '%'}</span></div></li>`;
     }).join('')}</ul>` : '<p class="empty-state">Create a savings goal to see its progress here.</p>'));
+  if (goalsChanged && animate) {
+    for (const meter of goals.querySelectorAll('[data-preview-goal]')) {
+      const previous = previousGoalWidths.get(meter.dataset.previewGoal);
+      const fill = meter.firstElementChild;
+      if (previous && previous !== fill.style.width) animateMotion(fill, [{ width: previous }, { width: fill.style.width }], 'slow');
+    }
+  }
   const budget = $('#budget-summary');
   const oldWidth = budget.querySelector('.budget-meter span')?.style.width;
   const budgetChanged = updateMarkup(budget, budgetCard(today, false, true));
@@ -550,12 +602,13 @@ function renderChart(timeline) {
   const buckets = chartBuckets(timeline, state.days);
   const ceiling = chartCeiling(Math.max(0, ...buckets.map(bucket => bucket.cents).filter(Number.isFinite)));
   const bars = $('#chart-bars');
+  bars.classList.toggle('chart-morph', bars.dataset.range !== String(state.days));
   bars.dataset.range = state.days;
   updateMarkup($('#chart-axis'), [1, 0.75, 0.5, 0.25, 0].map(ratio =>
     `<span>${compactAmount(ceiling * ratio)}</span>`).join(''));
   $('#trend-subhead').textContent = state.days === 7 ? 'Daily expenses' : state.days === 30 ? 'Expenses in 3-day groups' : 'Expenses in 7–8-day groups';
   if (!bars.children.length) {
-    bars.innerHTML = Array.from({ length: 12 }, (_, index) => `<button type="button" class="chart-bar" data-bucket="${index}">
+    bars.innerHTML = Array.from({ length: 12 }, (_, index) => `<button type="button" class="chart-bar" style="--bar-order:${index}" data-bucket="${index}">
       <span class="bar-fill"></span><span class="bar-label"></span></button>`).join('');
   }
   Array.from(bars.children).forEach((bar, index) => {
@@ -661,6 +714,10 @@ function renderTransactions() {
   updateLedger();
 }
 
+function matchesTransaction(record, query) {
+  return `${record.note ?? ''} ${record.merchant ?? ''} ${record.reference ?? ''} ${categoryFor(record.category).label}`.toLocaleLowerCase().includes(query);
+}
+
 function updateLedger() {
   let records = state.records;
   const { today, start } = range();
@@ -669,7 +726,7 @@ function updateLedger() {
   if (activity.category) records = records.filter(record => categoryFor(record.category).id === activity.category);
   if (activity.period) records = records.filter(isExpense);
   const query = activity.query.trim().toLocaleLowerCase();
-  if (query) records = records.filter(record => `${record.note ?? ''} ${record.merchant ?? ''} ${record.reference ?? ''} ${categoryFor(record.category).label}`.toLocaleLowerCase().includes(query));
+  if (query) records = records.filter(record => matchesTransaction(record, query));
   const spending = records.filter(isExpense);
   const deposits = records.filter(record => record.direction === 'deposit');
   const deposited = sum(deposits);
@@ -733,6 +790,7 @@ function renderBudget(animate = true) {
 }
 
 function renderPage(transition = false) {
+  applyLabs();
   applyCurrency();
   const page = currentPage();
   const changed = renderedPage !== page;
@@ -750,7 +808,7 @@ function renderPage(transition = false) {
   if (page === 'recurring') recurring.render();
   features.renderers[page]?.();
   if (transition && changed) {
-    enter(view);
+    if (!document.documentElement.classList.contains('shared-budget')) enter(view);
     window.scrollTo(0, 0);
     focusView();
   }
@@ -763,6 +821,7 @@ function focusView() {
 }
 
 function refreshPage(animate = true) {
+  applyLabs();
   applyCurrency();
   if (currentPage() === 'overview') updateOverview(animate);
   else if (currentPage() === 'transactions') updateLedger();
@@ -882,8 +941,10 @@ function saveExpense(event) {
   const records = edit ? state.records.map(item => item.id === edit.id ? record : item) : [...state.records, record];
   if (!commit({ records, lastCategory: draft.category })) return;
   audio('save');
+  const origin = !edit && effects.motion('advanced') ? $('#expense-amount').getBoundingClientRect() : null;
   expenseDialog.close();
   animateTransactionUpdate(view, refreshPage);
+  if (origin) flyAmount(origin, $('[data-money="total"]'), recordAmount(record));
   notify(edit?.direction === 'deposit' ? 'Deposit updated' : edit ? 'Expense updated' : 'Expense saved');
 }
 
@@ -1007,6 +1068,10 @@ function renderSettings() {
       <input id="sound-volume" type="range" min="0" max="100" value="${state.volume}"></div>
     ${hasSamples() ? `<div class="settings-row"><div><strong>Sample data</strong><p>Remove the example expenses and example budget.</p></div>
       ${button('Remove samples', { action: 'clear-samples' })}</div><div id="sample-confirm"></div>` : ''}
+    <section class="labs-settings" aria-labelledby="labs-title"><h3 id="labs-title">OUTFLOW Labs</h3>
+      ${Object.entries(labOptions).map(([key, label]) => `<label class="labs-row"><span>${label}</span>
+        <input type="checkbox" data-lab-key="${key}" ${state.labs?.[key] !== false ? 'checked' : ''}></label>`).join('')}
+    </section>
     ${cloud ? `<section class="cloud-settings">
       <strong>Account sync</strong><p id="cloud-status" class="feature-note" role="status">${escapeText(cloud.getStatus())}</p>
       <div class="feature-actions">${button('Sync now', { action: 'cloud-sync' })}
@@ -1025,7 +1090,7 @@ function showTransactions(category = '') {
 
 const features = createFeatures({
   view, getState: () => state, commit, button, panelHeader, modalHead, escapeText, transactionRows, audio, notify,
-  toolPages: { recurring: mainPages.recurring, ...featurePages },
+  toolPages: { recurring: mainPages.recurring, ...featurePages }, onMilestone: effects.celebrate,
 });
 
 const recurring = createRecurring({
@@ -1130,9 +1195,12 @@ const actions = {
   'currency-open': openCurrencyPicker,
   'currency-select': control => saveCurrency(control.dataset.code),
   'currency-review': openLegacyReview,
-  'toggle-theme': () => {
+  'command-open': () => commandPalette.open(),
+  'toggle-theme': control => {
+    const rect = control.getBoundingClientRect();
     const appearance = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    if (commit({ appearance })) applyAppearance();
+    if (commit({ appearance })) effects.changeView('theme-reveal', () => applyAppearance(),
+      { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
   },
   'toggle-sound': control => {
     if (!commit({ sound: !state.sound })) return;
@@ -1149,8 +1217,9 @@ const actions = {
   'cancel-delete': () => { const prompt = $('#delete-confirm .confirmation'); leave(prompt, () => prompt.remove()); $('[data-action="delete"]').focus(); },
   'confirm-delete': () => {
     if (!commit({ records: state.records.filter(record => record.id !== draft.record.id) })) return;
+    const effect = effects.motion('advanced') ? { vortexId: draft.record.id, fallback: $('#expense-amount').getBoundingClientRect() } : {};
     expenseDialog.close();
-    animateTransactionUpdate(view, refreshPage);
+    animateTransactionUpdate(view, refreshPage, effect);
     focusView();
     notify('Expense deleted');
   },
@@ -1222,6 +1291,13 @@ document.addEventListener('input', event => {
 });
 
 document.addEventListener('change', event => {
+  const lab = event.target.dataset.labKey;
+  if (lab && Object.hasOwn(labOptions, lab)) {
+    if (commit({ labs: { ...state.labs, [lab]: event.target.checked } })) {
+      audio();
+      applyLabs();
+    } else event.target.checked = !event.target.checked;
+  }
   if (event.target.id === 'sound-volume') {
     if (commit({ volume: Number(event.target.value) })) audio('key');
   }
@@ -1232,8 +1308,39 @@ document.addEventListener('change', event => {
   }
 });
 
+const commandPalette = createCommandPalette({
+  icon, escapeText,
+  commands: () => [
+    { label: 'Add expense', icon: 'plus', keywords: 'create new transaction', run: () => actions.add() },
+    ...Object.entries(pages).map(([id, page]) => ({
+      label: page.nav, icon: page.icon, keywords: page.title, detail: 'Go to page',
+      run: () => { location.hash = id; },
+    })),
+    { label: 'Edit monthly budget', icon: 'edit', keywords: 'add deduct funds', run: () => actions['budget-edit']() },
+    { label: 'Upload bank statement', icon: 'upload', keywords: 'import PDF', run: () => actions['statement-open']() },
+    { label: 'Display currency', icon: 'repeat', keywords: 'exchange rates', run: () => {
+      [...document.querySelectorAll('[data-action="currency-open"]')].find(item => item.getClientRects().length)?.click();
+    } },
+    { label: 'Tools', icon: 'spark', run: () => actions.tools() },
+    { label: 'Settings', icon: 'settings', keywords: 'labs preferences', run: () => actions.settings() },
+  ],
+  search: query => state.records.filter(record => matchesTransaction(record, query)).sort(descending).slice(0, 10).map(record => ({
+    label: (record.note || record.merchant || categoryFor(record.category).label).trim(),
+    detail: dayLabel(record.day) + ' · ' + recordAmount(record), icon: categoryFor(record.category).id,
+    run: () => { const latest = state.records.find(item => item.id === record.id); if (latest) openExpense(latest); },
+  })),
+});
+
 document.addEventListener('keydown', event => {
-  if (!activeKey || document.body.classList.contains('cloud-auth-required') || event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.defaultPrevented) return;
+  if (!activeKey || document.body.classList.contains('cloud-auth-required') || event.altKey || event.isComposing || event.defaultPrevented) return;
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    if (document.querySelector('dialog[open]:not(#command-palette)')) return;
+    event.preventDefault();
+    if (currencyPicker.matches(':popover-open')) currencyPicker.hidePopover();
+    commandPalette.open();
+    return;
+  }
+  if (event.metaKey || event.ctrlKey) return;
   const target = event.target;
   const isField = target.matches?.('input, select, textarea, [contenteditable="true"]');
   if (expenseDialog.open && keys.includes(event.key) && (!isField || target.id === 'expense-amount')) {
@@ -1266,7 +1373,10 @@ view.addEventListener('focusout', event => {
 
 window.addEventListener('hashchange', () => {
   if (!activeKey || document.body.classList.contains('cloud-auth-required') || location.hash === '#workspace') return;
-  renderPage(true);
+  const pair = [renderedPage, currentPage()];
+  if (pair.includes('overview') && pair.includes('budget') && matchMedia('(min-width: 960px)').matches) {
+    effects.changeView('shared-budget', () => renderPage(true));
+  } else renderPage(true);
 });
 window.addEventListener('storage', event => {
   if (!activeKey || event.key !== activeKey) return;
@@ -1297,6 +1407,10 @@ document.addEventListener('close', refreshDate, true);
 window.addEventListener('online', () => { if (activeKey) void refreshRates(exchangeRates.status().unavailable); });
 setInterval(() => { if (activeKey && !document.hidden) void refreshRates(); }, rateRefreshMs);
 
+function finishLaunch() {
+  document.documentElement.classList.remove('app-starting');
+}
+
 if (supabaseConfig) {
   $('body').classList.add('cloud-auth-required');
   const form = $('#cloud-auth-form');
@@ -1307,6 +1421,8 @@ if (supabaseConfig) {
   const submit = $('#cloud-auth-submit');
   const alternative = $('#cloud-auth-alternative');
   const forgot = $('#cloud-auth-forgot');
+  const authTitle = $('#cloud-auth-title');
+  const authDescription = $('#cloud-auth-description');
   const modes = {
     signin: ['Sign in to OUTFLOW', 'Sync your spending and preferences across devices.', 'Sign in'],
     signup: ['Create your account', 'Start tracking your spending with OUTFLOW.', 'Create account'],
@@ -1319,8 +1435,8 @@ if (supabaseConfig) {
     mode = next;
     const [title, description, action] = modes[mode];
     const emailAuth = mode === 'signin' || mode === 'signup';
-    $('#cloud-auth-title').textContent = title;
-    $('#cloud-auth-description').textContent = description;
+    authTitle.textContent = title;
+    authDescription.textContent = description;
     google.hidden = $('#cloud-auth-divider').hidden = !emailAuth;
     $('#cloud-email-field').hidden = email.disabled = mode === 'recovery';
     $('#cloud-password-field').hidden = password.disabled = mode === 'reset';
@@ -1387,6 +1503,7 @@ if (supabaseConfig) {
         form.hidden = false;
         $('#cloud-connect-controls').hidden = true;
         if (mode !== 'recovery') setAuthMode('recovery');
+        finishLaunch();
       },
       onStatus: status => {
         const output = $('#cloud-status');
@@ -1397,6 +1514,8 @@ if (supabaseConfig) {
         const changed = activeKey !== key;
         activeKey = key;
         if (changed) {
+          effects.resetAccount();
+          commandPalette.close();
           if (currencyPicker.matches(':popover-open')) currencyPicker.hidePopover();
           for (const modal of document.querySelectorAll('dialog[open]')) modal.close();
           view.replaceChildren();
@@ -1408,6 +1527,14 @@ if (supabaseConfig) {
         document.body.classList.toggle('cloud-auth-required', !ready);
         form.hidden = Boolean(key);
         $('#cloud-connect-controls').hidden = !key || ready;
+        if (key && !ready) {
+          authTitle.textContent = 'Opening your workspace';
+          authDescription.textContent = 'Downloading your OUTFLOW data for this device.';
+        } else if (!key) {
+          const [title, description] = modes[mode];
+          authTitle.textContent = title;
+          authDescription.textContent = description;
+        }
         if (ready) {
           prepareLegacyCurrency();
           applyAppearance();
@@ -1418,6 +1545,7 @@ if (supabaseConfig) {
           else renderPage();
           syncRecurring();
         }
+        finishLaunch();
       },
     });
     if (hasAuthCallback) {
@@ -1438,7 +1566,10 @@ if (supabaseConfig) {
         message.textContent = 'Could not sign out. Try again.';
       });
     });
-  }).catch(() => { message.textContent = 'The Supabase client could not load.'; });
+  }).catch(() => {
+    $('#app-launch-status').textContent = 'Could not load sign-in.';
+    $('#app-launch-retry').hidden = false;
+  });
 } else {
   applyAppearance();
   prepareLegacyCurrency();
@@ -1446,6 +1577,7 @@ if (supabaseConfig) {
   void refreshRates();
   renderPage();
   syncRecurring();
+  finishLaunch();
 }
 scheduleDateRefresh();
 requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add('theme-ready')));

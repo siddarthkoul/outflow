@@ -29,7 +29,7 @@ export function leave(element, done) {
   else done();
 }
 
-export function animateTransactionUpdate(view, update) {
+export function animateTransactionUpdate(view, update, { vortexId, fallback } = {}) {
   if (reduced.matches) return update();
   const rows = () => view.querySelectorAll(':is(#recent, #ledger-results) .transaction[data-id]');
   const before = new Map();
@@ -40,6 +40,7 @@ export function animateTransactionUpdate(view, update) {
     }
   }
   update();
+  if (vortexId && !before.has(vortexId) && fallback) vortex(fallback);
   const visible = [...rows()].filter(row => {
     const rect = row.getBoundingClientRect();
     return rect.bottom > 0 && rect.top < window.innerHeight;
@@ -61,7 +62,15 @@ export function animateTransactionUpdate(view, update) {
     Object.assign(ghost.style, { left: rect.left + 'px', top: rect.top + 'px',
       width: rect.width + 'px', height: rect.height + 'px' });
     document.body.append(ghost);
-    leave(ghost, () => ghost.remove());
+    if (id !== vortexId) { leave(ghost, () => ghost.remove()); continue; }
+    vortex(rect);
+    const animation = animateMotion(ghost, [
+      { opacity: 1, rotate: '0deg', scale: 1 },
+      { opacity: .65, rotate: '4deg', scale: '0.40 0.74', offset: .48 },
+      { opacity: 0, rotate: '52deg', scale: .025 },
+    ], 'slow');
+    if (animation) void animation.finished.then(() => ghost.remove(), () => ghost.remove());
+    else ghost.remove();
   }
 }
 
@@ -117,4 +126,79 @@ if (!CSS.supports('overlay: auto')) {
     if (animation) void animation.finished.then(cleanup, cleanup);
     else cleanup();
   }, true);
+}
+
+export function rollAmount(element, before, after, upward, done) {
+  const oldDigits = before.match(/\d/g) ?? [];
+  let index = oldDigits.length - (after.match(/\d/g)?.length ?? 0);
+  const strips = [];
+  element.replaceChildren(...Array.from(after, character => {
+    if (!/\d/.test(character)) return document.createTextNode(character);
+    const oldDigit = oldDigits[index++] ?? (upward ? '0' : '9');
+    if (oldDigit === character) return document.createTextNode(character);
+    const cell = document.createElement('span');
+    cell.className = 'odo-digit';
+    cell.setAttribute('aria-hidden', 'true');
+    cell.textContent = character;
+    const window = document.createElement('span');
+    window.className = 'odo-window';
+    const strip = document.createElement('span');
+    strip.className = 'odo-strip';
+    const delta = upward ? 1 : -1;
+    for (let digit = Number(oldDigit); ; digit = (digit + delta + 10) % 10) {
+      const face = document.createElement('span');
+      face.textContent = digit;
+      strip.append(face);
+      if (String(digit) === character) break;
+    }
+    if (!upward) strip.replaceChildren(...[...strip.children].reverse());
+    window.append(strip);
+    cell.append(window);
+    strips.push(strip);
+    return cell;
+  }));
+  const animations = strips.map(strip => {
+    const travel = (strip.children.length - 1) * -1.04 + 'em';
+    return animateMotion(strip, [{ translate: `0 ${upward ? '0' : travel}` },
+      { translate: `0 ${upward ? travel : '0'}` }], 'slow');
+  });
+  void Promise.allSettled(animations.map(animation => animation?.finished)).then(done);
+}
+
+export function flyAmount(rect, target, label) {
+  const destination = target?.getBoundingClientRect();
+  if (reduced.matches || !rect || !destination || destination.bottom < 0 || destination.top > innerHeight) return;
+  const node = document.createElement('span');
+  node.className = 'amount-flight';
+  node.setAttribute('aria-hidden', 'true');
+  node.textContent = label;
+  node.style.left = rect.left + 'px';
+  node.style.top = rect.top + 'px';
+  document.body.append(node);
+  const x = destination.left + Math.min(70, destination.width / 3) - rect.left;
+  const y = destination.top + destination.height / 2 - rect.top;
+  const animation = animateMotion(node, [
+    { opacity: .8, translate: '0 0', scale: 1 },
+    { opacity: .86, translate: `${x * .55}px ${y * .35 - 15}px`, scale: .86, offset: .55 },
+    { opacity: 0, translate: `${x}px ${y}px`, scale: .48 },
+  ], 'slow');
+  const remove = () => node.remove();
+  if (animation) void animation.finished.then(remove, remove);
+  else remove();
+}
+
+function vortex(rect) {
+  const center = document.createElement('span');
+  center.className = 'vortex-core';
+  center.setAttribute('aria-hidden', 'true');
+  center.style.left = (rect.left + rect.width / 2) + 'px';
+  center.style.top = (rect.top + rect.height / 2) + 'px';
+  document.body.append(center);
+  const animation = animateMotion(center, [
+    { scale: .15, opacity: 0, rotate: '0deg' },
+    { scale: 1, opacity: .85, rotate: '40deg', offset: .45 },
+    { scale: .12, opacity: 0, rotate: '175deg' },
+  ], 'slow');
+  if (animation) void animation.finished.then(() => center.remove(), () => center.remove());
+  else center.remove();
 }

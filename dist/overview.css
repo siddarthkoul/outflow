@@ -44,9 +44,9 @@
   color: #fafafa;
   border-color: #252527;
 }
-.total-card .total-art i { background: #ffffff16; }
-.total-card .total-art i:nth-child(2) { background: #ffffff1d; }
-.total-card .total-art i:nth-child(3) { background: #ffffff21; }
+.total-card .total-art path { fill: #ffffff16; }
+.total-card .total-art path:nth-child(2) { fill: #ffffff1d; }
+.total-card .total-art path:nth-child(3) { fill: #ffffff21; }
 .total-card .ranges { background: #424246; }
 .total-card .ranges::before { background: #eee; }
 .total-card .ranges button { color: #fff; }

@@ -1,7 +1,7 @@
 import { convert, currencySymbol, displayCurrency, recordAmount } from './currency.js?v=23';
-import { icon } from './icons.js?v=18';
-import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=26';
-import { goalProgress, monthStart, shiftMonth, spendingTimeline, streakStats } from './insights.js?v=26';
+import { icon } from './icons.js?v=29';
+import { amount, dayLabel, fromDay, isDay, monthLabel, parseAmount, shiftDay, sum, toDay } from './model.js?v=29';
+import { goalProgress, monthStart, shiftMonth, spendingTimeline, streakStats } from './insights.js?v=29';
 
 export const featurePages = {
   streaks: { nav: 'No-spend streaks', shortNav: 'Streaks', title: 'No-spend streaks', icon: 'streak' },
@@ -12,7 +12,7 @@ const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const milestones = [3, 7, 14, 30, 60, 100, 365];
 const fullDate = day => new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }).format(fromDay(day));
 
-export function createFeatures({ view, getState, commit, button, panelHeader, modalHead, escapeText, transactionRows, audio, notify, toolPages }) {
+export function createFeatures({ view, getState, commit, button, panelHeader, modalHead, escapeText, transactionRows, audio, notify, toolPages, onMilestone }) {
   const $ = selector => document.querySelector(selector);
   const toolsDialog = $('#tools-dialog');
   const goalDialog = $('#goal-dialog');
@@ -23,12 +23,13 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
     toolsDialog.innerHTML = `${modalHead('tools-title', 'Tools')}
       <nav class="tools-menu" aria-label="Outflow tools">${Object.entries(toolPages).map(([id, page]) =>
         `<a class="tool-link" data-tool-link data-link="tool" href="#${id}">${icon(page.icon, 21)}<strong>${page.nav}</strong></a>`).join('')}
+        <button type="button" class="tool-link" data-action="command-open">${icon('search', 21)}<strong>Command palette</strong></button>
       </nav>`;
     toolsDialog.showModal();
   }
 
   toolsDialog.addEventListener('click', event => {
-    if (event.target.closest('[data-tool-link]')) toolsDialog.close();
+    if (event.target.closest('[data-tool-link], [data-action="command-open"]')) toolsDialog.close();
   });
 
   function stat(label, value, symbol, emphasis = false) {
@@ -62,7 +63,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
         untracked: 'Outside tracking dates', spent: `Spent ${amount(sum(timeline.expensesOn(day)))}`,
         pending: 'In progress', clear: 'No spending',
       }[status];
-      return `<button type="button" class="calendar-day ${status}" data-action="streak-day" data-day="${day}"
+      return `<button type="button" class="calendar-day ${status}" style="--tile-order:${index}" data-action="streak-day" data-day="${day}"
         aria-label="${fullDate(day)}, ${label}" aria-pressed="${day === selectedDay}" ${day === today ? 'aria-current="date"' : ''}
         ${status === 'untracked' ? 'disabled' : ''}><span>${index + 1}</span></button>`;
     });
@@ -109,6 +110,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
       </div>
       <p class="feature-note tracking-note">Tracking since ${fullDate(state.trackingStart)}. No-spend days count after midnight.</p>
     </div>`;
+    if (celebrate) onMilestone('streak', view.querySelector('.milestone-panel'));
   }
 
   function goalCard(goal, previousProgress, celebrate) {
@@ -129,6 +131,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
       <div class="budget-meter goal-meter" role="meter" aria-label="Savings goal progress" aria-valuemin="0"
         aria-valuemax="100" ${percentage === null ? '' : `aria-valuenow="${percentage}"`} aria-valuetext="${percentage === null ? 'Conversion unavailable' : percentage + '% complete'}">
         <span style="--goal-progress:${percentage ?? 0}%;--previous-progress:${previousProgress ?? percentage ?? 0}%"></span>
+        <i class="goal-rocket" aria-hidden="true" style="--goal-progress:${percentage ?? 0}%;--previous-progress:${previousProgress ?? percentage ?? 0}%">${icon('rocket', 15)}</i>
       </div>
       <div class="goal-progress-label">${percentage === null ? 'Conversion unavailable' : percentage + '% complete'}</div>
       <dl class="goal-numbers">
@@ -224,6 +227,7 @@ export function createFeatures({ view, getState, commit, button, panelHeader, mo
     goalDialog.close();
     renderSavings(id, celebration, previousProgress);
     const savedCard = [...view.querySelectorAll('[data-goal-card]')].find(card => card.dataset.goalCard === id);
+    if (celebration) onMilestone('goal', savedCard);
     savedCard?.querySelector('[data-kind="add"]')?.focus({ preventScroll: true });
     notify(message);
   });

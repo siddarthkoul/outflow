@@ -1,5 +1,5 @@
-import { readState, storageKey, toDay } from './model.js?v=26';
-import { applyChanges, changesSince, decodeState, encodeState, fingerprint, mergeLegacy } from './sync-state.js?v=26';
+import { readState, storageKey, toDay } from './model.js?v=29';
+import { applyChanges, changesSince, decodeState, encodeState, fingerprint, mergeLegacy } from './sync-state.js?v=29';
 
 const redirectTo = location.origin + location.pathname;
 const recoveryKey = 'outflow.password-recovery';
