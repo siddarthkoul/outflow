@@ -5,6 +5,7 @@ import { animateMotion, animateTransactionUpdate, enter, flyAmount, leave, motio
 import { budgetTotal, carryForward, compareCycleStarts, cycleBudgetState, cycleRecords } from './budget.js?v=43';
 import supabaseConfig from './supabase-config.js?v=11';
 import { createCloud } from './cloud.js?v=29';
+import { createActivityTracker } from './activity.js';
 import { availableCurrencies, compactAmount, convert, currencySymbol, displayCurrency, exchangeRates,
   recordAmount, setCurrency, sourceCurrency, validCurrency } from './currency.js?v=23';
 import { inferredLegacyAmounts, legacyAmounts, tagLegacyAmounts } from './currency-migration.js?v=26';
@@ -1734,6 +1735,7 @@ if (supabaseConfig) {
 
   void import('./assets/supabase-client.js').then(({ createClient }) => {
     const client = createClient(supabaseConfig.url, supabaseConfig.key, { auth: { flowType: 'pkce' } });
+    const activityTracker = createActivityTracker(() => client.rpc('record_outflow_activity'));
     const callback = new URL(location.href);
     const hasAuthCallback = callback.searchParams.has('code') || callback.searchParams.has('error') ||
       /(?:^#|&)(?:error|access_token)=/.test(callback.hash);
@@ -1741,6 +1743,7 @@ if (supabaseConfig) {
     cloud = createCloud({
       client,
       onRecovery: () => {
+        activityTracker.setAccount(null);
         document.body.classList.add('cloud-auth-required');
         form.hidden = false;
         $('#cloud-connect-controls').hidden = true;
@@ -1753,6 +1756,7 @@ if (supabaseConfig) {
         if ((!activeKey || !state.cloudBase) && !callbackFailure && mode !== 'recovery') message.textContent = status;
       },
       onAccount: key => {
+        activityTracker.setAccount(key);
         const changed = activeKey !== key;
         activeKey = key;
         if (changed) {
