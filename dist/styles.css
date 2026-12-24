@@ -261,7 +261,7 @@ h1:focus { outline: none; }
   --active-index: 0;
   position: relative;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(var(--range-count, 3), 1fr);
   flex: none;
   padding: 2px;
   background: #ededf0;
@@ -271,7 +271,7 @@ h1:focus { outline: none; }
   content: "";
   position: absolute;
   inset: 2px auto 2px 2px;
-  width: calc((100% - 4px) / 3);
+  width: calc((100% - 4px) / var(--range-count, 3));
   border-radius: inherit;
   background: #3d3d41;
   transform: translateX(calc(var(--active-index) * 100%));
@@ -288,6 +288,7 @@ h1:focus { outline: none; }
   font-size: .76rem;
 }
 .ranges button[aria-pressed="true"] { color: #fff; }
+.ranges button[hidden] { display: none; }
 
 .chart { --plot-height: 135px; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; padding-bottom: 21px; }
 .chart-axis {

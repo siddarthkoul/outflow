@@ -5,7 +5,7 @@ const calendarOrdinal = day => {
   const [year, month, date] = day.split('-').map(Number);
   return Date.UTC(year, month - 1, date) / 86400000;
 };
-const daysBetween = (start, end) => calendarOrdinal(end) - calendarOrdinal(start);
+export const daysBetween = (start, end) => calendarOrdinal(end) - calendarOrdinal(start);
 
 export const monthStart = day => day.slice(0, 7) + '-01';
 
@@ -50,12 +50,13 @@ export function spendingTimeline(records, trackingStart, today) {
   };
 }
 
-export function chartBuckets(timeline, days) {
-  const count = days === 7 ? 7 : days === 30 ? 10 : 12;
-  const first = shiftDay(timeline.today, 1 - days);
+export function chartBuckets(timeline, days, cycleStart = null) {
+  const first = cycleStart ?? shiftDay(timeline.today, 1 - days);
+  const span = cycleStart ? daysBetween(first, timeline.today) + 1 : days;
+  const count = cycleStart ? Math.min(12, span) : days === 7 ? 7 : days === 30 ? 10 : 12;
   return Array.from({ length: count }, (_, index) => {
-    const start = shiftDay(first, Math.floor(index * days / count));
-    const end = shiftDay(first, Math.floor((index + 1) * days / count) - 1);
+    const start = shiftDay(first, Math.floor(index * span / count));
+    const end = shiftDay(first, Math.floor((index + 1) * span / count) - 1);
     return timeline.period(start, end);
   }).filter(bucket => bucket.count);
 }

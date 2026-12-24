@@ -209,5 +209,12 @@ export function createCloud({ client, onAccount, onStatus, onRecovery }) {
     return error;
   }
 
-  return { authenticate, signInWithGoogle, requestPasswordReset, updatePassword, canMigrate, migrate, schedule, signOut, sync, getStatus: () => status };
+  async function startBudgetCycle(cycle) {
+    if (!account) throw new Error('No active account');
+    const { error } = await client.rpc('start_outflow_budget_cycle', { cycle });
+    if (error) throw error;
+  }
+
+  return { authenticate, signInWithGoogle, requestPasswordReset, updatePassword, canMigrate, migrate, schedule, signOut, sync,
+    startBudgetCycle, getStatus: () => status };
 }

@@ -1,5 +1,5 @@
 import { readLabs } from './labs.js?v=29';
-import { orderedBudgetAdjustments } from './budget.js?v=26';
+import { orderedBudgetAdjustments, orderedBudgetCycles, readCycleLimits } from './budget.js?v=43';
 import { convertedRecord, validCurrency } from './currency.js?v=23';
 export { amount } from './currency.js?v=23';
 
@@ -126,6 +126,8 @@ export function readState(today, key = storageKey) {
         dashboard: Array.isArray(saved.dashboard) || Array.isArray(saved.dashboard?.widgets) ? saved.dashboard : null,
         budget: Number.isSafeInteger(saved.budget) && saved.budget >= 0 ? saved.budget : null,
         budgetAdjustments: orderedBudgetAdjustments(saved.budgetAdjustments),
+        budgetCycles: orderedBudgetCycles(saved.budgetCycles),
+        budgetCycleLimits: readCycleLimits(saved.budgetCycleLimits),
         budgetSettledAdjustments: Array.isArray(saved.budgetSettledAdjustments) ? saved.budgetSettledAdjustments.filter(id => typeof id === 'string') : [],
         budgetCurrency: validCurrency(saved.budgetCurrency) ? saved.budgetCurrency : null,
         sampleBudget: saved.sampleBudget === true,
@@ -134,9 +136,9 @@ export function readState(today, key = storageKey) {
         labs: readLabs(saved.labs),
         appearance: ['light', 'dark', 'system'].includes(saved.appearance) ? saved.appearance : null,
         volume: Number.isFinite(saved.volume) ? Math.max(0, Math.min(100, saved.volume)) : 28,
-        totalDays: [7, 30, 90].includes(saved.totalDays) ? saved.totalDays : 7,
+        totalDays: [7, 30, 90, 'cycle'].includes(saved.totalDays) ? saved.totalDays : 7,
         recurring: Array.isArray(saved.recurring) ? saved.recurring : [],
-        days: [7, 30, 90].includes(saved.days) ? saved.days : 30,
+        days: [7, 30, 90, 'cycle'].includes(saved.days) ? saved.days : 30,
         lastCategory: categoriesById.has(saved.lastCategory) ? saved.lastCategory : null,
         trackingStart: trackingStartFor(records, isDay(saved.trackingStart) && saved.trackingStart <= today ? saved.trackingStart : today),
         celebratedStreak: Number.isSafeInteger(saved.celebratedStreak) ? saved.celebratedStreak : 0,
@@ -146,7 +148,7 @@ export function readState(today, key = storageKey) {
   } catch { /* A blocked or malformed browser store can be replaced on the next successful save. */ }
   return {
     records: key === storageKey ? demoRecords(today) : [], budget: key === storageKey ? 3500000 : null, sampleBudget: key === storageKey, sound: true, volume: 28, days: 30, totalDays: 7, recurring: [], lastCategory: null,
-    budgetAdjustments: [], budgetSettledAdjustments: [],
+    budgetAdjustments: [], budgetSettledAdjustments: [], budgetCycles: [], budgetCycleLimits: {},
     budgetCurrency: key === storageKey ? 'INR' : null, currency: null, labs: {}, appearance: null, dashboard: null, trackingStart: today, celebratedStreak: 0, goals: [],
   };
 }

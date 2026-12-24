@@ -2,7 +2,7 @@ import { createEffects } from './effects.js?v=30';
 import { createCommandPalette } from './command-palette.js?v=29';
 import { labOptions } from './labs.js?v=30';
 import { animateMotion, animateTransactionUpdate, enter, flyAmount, leave, motionTiming, rollAmount } from './motion.js?v=29';
-import { budgetTotal } from './budget.js?v=26';
+import { budgetTotal, carryForward, compareCycleStarts, cycleBudgetState, cycleRecords } from './budget.js?v=43';
 import supabaseConfig from './supabase-config.js?v=11';
 import { createCloud } from './cloud.js?v=29';
 import { availableCurrencies, compactAmount, convert, currencySymbol, displayCurrency, exchangeRates,
@@ -20,7 +20,7 @@ import { createFeatures, featurePages } from './features.js?v=29';
 
 import { createRecurring, collectDue } from './recurring.js?v=29';
 import { createStatementImport } from './statement-import.js?v=29';
-import { chartBuckets, compareCompletedPeriods, goalProgress, spendingTimeline, streakStats } from './insights.js?v=29';
+import { chartBuckets, compareCompletedPeriods, daysBetween, goalProgress, spendingTimeline, streakStats } from './insights.js?v=43';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -31,7 +31,7 @@ const toast = $('#toast');
 const mainPages = {
   overview: { nav: 'Overview', title: 'Spending overview', icon: 'overview' },
   transactions: { nav: 'Transactions', title: 'Transactions', icon: 'receipt' },
-  budget: { nav: 'Budget', title: 'Monthly budget', icon: 'budget' },
+  budget: { nav: 'Budget', title: 'Budget', icon: 'budget' },
   recurring: { nav: 'Recurring', title: 'Recurring expenses', icon: 'repeat' },
 };
 const pages = { ...mainPages, ...featurePages };
@@ -179,8 +179,13 @@ let currencyAnchor;
 const legacyDialog = $('#currency-legacy');
 
 function budgetCurrency() {
-  return state.sampleBudget ? 'INR' : state.budget !== null ? state.budgetCurrency : displayCurrency();
+  const budget = cycleBudgetState(state);
+  return budget.sampleBudget ? 'INR' : budget.budget !== null ? budget.budgetCurrency : displayCurrency();
 }
+
+const activeCycle = () => state.budgetCycles.at(-1);
+const rangeOptions = [7, 30, 90, 'cycle'];
+const selectedRange = kind => state[kind] === 'cycle' && !activeCycle() ? (kind === 'days' ? 30 : 7) : state[kind];
 
 function prepareLegacyCurrency() {
   // The original INR-only app had no denomination preference. The old picker
@@ -362,7 +367,8 @@ function dateRange(start, end) {
   return `${dayLabel(start)} – ${dayLabel(end)}`;
 }
 
-function range(today = toDay(), days = state.days) {
+function range(today = toDay(), days = selectedRange('days')) {
+  if (days === 'cycle') return { today, start: activeCycle().startDay };
   const first = shiftDay(today, 1 - days);
   return { today, start: first < state.trackingStart ? state.trackingStart : first };
 }
@@ -412,8 +418,10 @@ function updateMarkup(element, markup) {
 }
 
 function renderMeta(page) {
-  const { today, start } = range(toDay(), state.totalDays);
-  const label = page === 'overview' ? dateRange(start, today) : page === 'budget' ? monthLabel(today) : '';
+  const { today, start } = range(toDay(), selectedRange('totalDays'));
+  const label = page === 'overview' ? dateRange(start, today) : page === 'budget'
+    ? activeCycle() ? dateRange(activeCycle().startDay, today) : monthLabel(today)
+    : '';
   updateMarkup($('#page-meta'), (label ? `<span class="period">${icon('calendar', 17)}<span>${label}</span></span>` : '') +
     (hasSamples() && Object.hasOwn(mainPages, page) ? `<button type="button" class="sample-tag" data-action="settings">${label ? '' : icon('receipt', 15)} Sample data</button>` : ''));
 }
@@ -424,7 +432,7 @@ function panelHeader(title, controls = '') {
 
 function rangeControl(kind, label) {
   return `<div class="ranges" data-filter="${kind}" role="group" aria-label="${label}">
-    ${[7, 30, 90].map(days => `<button type="button" data-action="range" data-kind="${kind}" data-days="${days}" aria-label="Last ${days} days">${days}D</button>`).join('')}
+    ${rangeOptions.map(days => `<button type="button" data-action="range" data-kind="${kind}" data-days="${days}" aria-label="${days === 'cycle' ? 'Budget cycle' : 'Last ' + days + ' days'}">${days === 'cycle' ? 'Cycle' : days + 'D'}</button>`).join('')}
   </div>`;
 }
 
@@ -538,35 +546,50 @@ function comparisonMarkup(result, days, compact = false) {
 function updateOverview(animate = false, scope = "all") {
   const today = toDay();
   const timeline = spendingTimeline(state.records, state.trackingStart, today);
+  const cycle = activeCycle();
+  const totalDays = selectedRange('totalDays');
+  const days = selectedRange('days');
+  const cycleItems = cycle && (totalDays === 'cycle' || days === 'cycle') ? cycleRecords(state.records, cycle, null, today) : [];
+  const cycleTimeline = cycle && (totalDays === 'cycle' || days === 'cycle')
+    ? spendingTimeline(cycleItems, cycle.startDay, today) : null;
   if (scope !== "days") {
-    const first = shiftDay(today, 1 - state.totalDays);
-    const { start, count, cents: total } = timeline.period(first, today);
+    const inCycle = totalDays === 'cycle';
+    const first = inCycle ? cycle.startDay : shiftDay(today, 1 - totalDays);
+    const { start, count, cents: total } = (inCycle ? cycleTimeline : timeline).period(first, today);
     const todayRecords = during(state.records, today, today).filter(isExpense);
-    const detail = count === state.totalDays ? `Last ${count} days` : `${count} tracked ${count === 1 ? 'day' : 'days'}`;
+    const detail = inCycle ? `${count} cycle ${count === 1 ? 'day' : 'days'}` :
+      count === totalDays ? `Last ${count} days` : `${count} tracked ${count === 1 ? 'day' : 'days'}`;
     money('total', total, { animate, decimals: true });
     money('average', count ? total / count : 0, { animate });
     money('today', sum(todayRecords), { animate });
     $('#average-detail').textContent = detail;
-    $('#widget-transaction-count').textContent = during(state.records, start, today).length.toLocaleString('en-IN');
+    $('#widget-transaction-count').textContent = (inCycle ? cycleItems : during(state.records, start, today)).length.toLocaleString('en-IN');
     $('#widget-count-detail').textContent = detail;
     $('#today-detail').textContent = `${todayRecords.length} ${todayRecords.length === 1 ? 'expense' : 'expenses'}`;
 
-    const comparison = compareCompletedPeriods(timeline, state.totalDays);
-    updateMarkup($('#spend-comparison'), comparisonMarkup(comparison, state.totalDays));
-    updateMarkup($('#average-comparison'), comparisonMarkup(comparison, state.totalDays, true));
+    const comparison = inCycle ? null : compareCompletedPeriods(timeline, totalDays);
+    const cycleLabel = inCycle ? `<span class="comparison-note">Cycle since ${dayLabel(cycle.startDay)}</span>` : '';
+    updateMarkup($('#spend-comparison'), cycleLabel || comparisonMarkup(comparison, totalDays));
+    updateMarkup($('#average-comparison'), cycleLabel || comparisonMarkup(comparison, totalDays, true));
 
     renderMeta('overview');
   }
 
   for (const control of view.querySelectorAll('[data-filter]')) {
-    const days = state[control.dataset.filter];
-    control.style.setProperty('--active-index', [7, 30, 90].indexOf(days));
-    for (const option of control.children) option.setAttribute('aria-pressed', String(Number(option.dataset.days) === days));
+    const range = selectedRange(control.dataset.filter);
+    control.style.setProperty('--range-count', cycle ? 4 : 3);
+    control.style.setProperty('--active-index', rangeOptions.indexOf(range));
+    for (const option of control.children) {
+      option.hidden = option.dataset.days === 'cycle' && !cycle;
+      option.setAttribute('aria-pressed', String(option.dataset.days === String(range)));
+    }
   }
   if (scope !== "totalDays") {
-    const period = timeline.period(shiftDay(today, 1 - state.days), today);
-    const trend = during(state.records, period.start, period.end).filter(isExpense);
-    renderChart(timeline);
+    const inCycle = days === 'cycle';
+    const trendTimeline = inCycle ? cycleTimeline : timeline;
+    const period = trendTimeline.period(inCycle ? cycle.startDay : shiftDay(today, 1 - days), today);
+    const trend = (inCycle ? cycleItems : during(state.records, period.start, period.end)).filter(isExpense);
+    renderChart(trendTimeline, days, inCycle ? cycle.startDay : null);
     const categoriesChanged = renderCategorySummary(trend, period.cents, period.count);
     if (categoriesChanged && animate) animateMotion($('#category-summary'), [{ opacity: .65 }, { opacity: 1 }]);
   }
@@ -592,21 +615,25 @@ function updateOverview(animate = false, scope = "all") {
   }
   const budget = $('#budget-summary');
   const oldWidth = budget.querySelector('.budget-meter span')?.style.width;
+  const oldValue = budget.querySelector('[data-money="remaining"]');
   const budgetChanged = updateMarkup(budget, budgetCard(today, false, true));
+  if (budgetChanged && oldValue) budget.querySelector('[data-money="remaining"]')?.replaceWith(oldValue);
   const meter = budget.querySelector('.budget-meter span');
   if (budgetChanged && animate && oldWidth && meter) animateMotion(meter, [{ width: oldWidth }, { width: meter.style.width }], 'slow');
-  money('remaining', budgetStats(today).remaining);
+  money('remaining', budgetStats(today).remaining, { animate });
 }
 
-function renderChart(timeline) {
-  const buckets = chartBuckets(timeline, state.days);
+function renderChart(timeline, days, cycleStart) {
+  const buckets = chartBuckets(timeline, days, cycleStart);
   const ceiling = chartCeiling(Math.max(0, ...buckets.map(bucket => bucket.cents).filter(Number.isFinite)));
   const bars = $('#chart-bars');
-  bars.classList.toggle('chart-morph', bars.dataset.range !== String(state.days));
-  bars.dataset.range = state.days;
+  const range = cycleStart ? `cycle:${cycleStart}` : String(days);
+  bars.classList.toggle('chart-morph', bars.dataset.range !== range);
+  bars.dataset.range = range;
   updateMarkup($('#chart-axis'), [1, 0.75, 0.5, 0.25, 0].map(ratio =>
     `<span>${compactAmount(ceiling * ratio)}</span>`).join(''));
-  $('#trend-subhead').textContent = state.days === 7 ? 'Daily expenses' : state.days === 30 ? 'Expenses in 3-day groups' : 'Expenses in 7–8-day groups';
+  $('#trend-subhead').textContent = cycleStart ? 'Expenses this cycle' :
+    days === 7 ? 'Daily expenses' : days === 30 ? 'Expenses in 3-day groups' : 'Expenses in 7–8-day groups';
   if (!bars.children.length) {
     bars.innerHTML = Array.from({ length: 12 }, (_, index) => `<button type="button" class="chart-bar" style="--bar-order:${index}" data-bucket="${index}">
       <span class="bar-fill"></span><span class="bar-label"></span></button>`).join('');
@@ -621,7 +648,7 @@ function renderChart(timeline) {
     }
     const latest = index === buckets.length - 1;
     const label = dateRange(bucket.start, bucket.end);
-    const short = state.days === 7 ? fromDay(bucket.start).toLocaleDateString('en', { weekday: 'short' })
+    const short = days === 7 ? fromDay(bucket.start).toLocaleDateString('en', { weekday: 'short' })
       : latest ? dayLabel(bucket.end) : dayLabel(bucket.start);
     bar.classList.toggle('latest', latest);
     bar.dataset.label = label;
@@ -706,7 +733,10 @@ function renderTransactions() {
         </select>${icon('down', 17)}
       </div>
       ${button('Upload Bank Statement', { action: 'statement-open', symbol: 'upload', attributes: 'aria-haspopup="dialog"' })}
-      ${activity.period ? button(activity.period === 'month' ? monthLabel(toDay()) : `Last ${state.days} days`, { action: 'clear-period', style: 'quiet', symbol: 'close' }) : ''}
+      ${activity.period ? button(activity.period === 'month'
+        ? activeCycle() ? 'Budget cycle' : monthLabel(toDay())
+        : selectedRange('days') === 'cycle' ? 'Budget cycle' : `Last ${state.days} days`,
+      { action: 'clear-period', style: 'quiet', symbol: 'close' }) : ''}
     </div>
     <div class="ledger-status" id="ledger-status" aria-live="polite"></div>
     <div id="ledger-results"></div>
@@ -721,7 +751,8 @@ function matchesTransaction(record, query) {
 function updateLedger() {
   let records = state.records;
   const { today, start } = range();
-  if (activity.period === 'range') records = during(records, start, today);
+  if (activity.period === 'range') records = selectedRange('days') === 'cycle'
+    ? cycleRecords(records, activeCycle(), null, today) : during(records, start, today);
   if (activity.period === 'month') records = budgetStats(today).records;
   if (activity.category) records = records.filter(record => categoryFor(record.category).id === activity.category);
   if (activity.period) records = records.filter(isExpense);
@@ -736,20 +767,24 @@ function updateLedger() {
 }
 
 function budgetStats(today) {
-  const start = `${today.slice(0, 7)}-01`;
-  const records = during(state.records.filter(isExpense), start, today);
+  const cycle = activeCycle();
+  const start = cycle?.startDay ?? `${today.slice(0, 7)}-01`;
+  const records = (cycle ? cycleRecords(state.records, cycle, null, today) : during(state.records, start, today)).filter(isExpense);
   const spent = sum(records);
-  const budget = convert(budgetTotal(state).total ?? 0, budgetCurrency());
-  return { records, spent, budget, remaining: budget - spent };
+  const budget = convert(budgetTotal(cycleBudgetState(state)).total ?? 0, budgetCurrency());
+  const days = Math.max(0, daysBetween(start, today) + 1);
+  return { records, spent, budget, remaining: budget - spent, days };
 }
 
 function budgetCard(today, full = false, compact = false) {
-  const { spent, remaining, budget } = budgetStats(today);
+  const { spent, remaining, budget, days } = budgetStats(today);
+  const cycle = activeCycle();
+  const hasBudget = cycle || state.budget !== null;
   const title = full ? 'Budget remaining' : 'Remaining budget';
-  const controls = state.budget !== null
-    ? button('', { symbol: 'edit', action: 'budget-edit', classes: 'icon-button', attributes: 'aria-label="Edit monthly budget" title="Edit monthly budget"' })
+  const controls = hasBudget
+    ? button('', { symbol: 'edit', action: 'budget-edit', classes: 'icon-button', attributes: 'aria-label="Edit budget" title="Edit budget"' })
     : '';
-  if (state.budget === null) return `${panelHeader(title)}<p class="empty-state">Set a monthly limit to see what’s left to spend.</p>
+  if (!hasBudget) return `${panelHeader(title)}<p class="empty-state">Set a budget to see what’s left to spend.</p>
     ${button('Set budget', { symbol: 'plus', action: 'budget-edit', style: 'emphasis' })}`;
 
   const used = budget === 0 && Number.isFinite(spent) ? Number(spent > 0) : spent / budget;
@@ -760,12 +795,57 @@ function budgetCard(today, full = false, compact = false) {
     ? `<div class="widget-budget-head"><span class="stat-icon">${icon('budget', 23)}</span><div><h2>${title}</h2>${figure}</div>${controls}</div>`
     : panelHeader(title, controls) + figure;
   return `${heading}
-    <div class="budget-meter" role="meter" aria-label="Monthly budget used" aria-valuemin="0" aria-valuemax="100"
+    <div class="budget-meter" role="meter" aria-label="Budget used" aria-valuemin="0" aria-valuemax="100"
       ${Number.isFinite(used) ? `aria-valuenow="${Math.round(usage)}"` : ''} aria-valuetext="${Number.isFinite(used) ? Math.round(used * 100) + '% used' : 'Conversion unavailable'}" >
       <span class="${used > 1 ? 'over' : ''}" style="width:${usage}%"></span>
     </div>
-    <div class="budget-meta"><span>${monthLabel(today)}</span><span>${amount(spent)} spent</span></div>`;
+    <div class="budget-meta"><span>${cycle ? 'Since ' + dayLabel(cycle.startDay) : monthLabel(today)}</span><span>${amount(spent)} spent</span></div>
+    ${full && cycle ? budgetBurnMarkup(spent, remaining, days) : ''}`;
 
+}
+
+function budgetBurnMarkup(spent, remaining, days) {
+  const rate = days > 0 ? spent / days : 0;
+  let estimate = 'No spending yet';
+  if (!Number.isFinite(rate) || !Number.isFinite(remaining)) estimate = 'Conversion unavailable';
+  else if (remaining <= 0) estimate = 'Budget exhausted';
+  else if (rate > 0) {
+    const runway = Math.floor(remaining / rate);
+    estimate = runway === 0 ? 'Less than 1 day left' : `About ${runway} ${runway === 1 ? 'day' : 'days'} left`;
+  }
+  return `<div class="budget-cycle-burn"><strong>Budget burn</strong>
+    <span>${amount(rate, true)} per day this cycle · ${estimate}</span></div>`;
+}
+
+function cycleBoundaryLabel(boundary) {
+  const date = fromDay(boundary.startDay).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' });
+  return boundary.startAt ? date + ', ' + new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' }).format(boundary.startAt) : date;
+}
+
+function budgetCycleHistory(today) {
+  return panelHeader('Budget Cycle History') +
+    (activeCycle() ? `<div class="cycle-history-list">${[...state.budgetCycles].reverse().map(end => {
+      const archived = end.previousBudget;
+      if (!archived) return '';
+      const prior = state.budgetCycles.find(cycle => cycle.id === end.previousId);
+      const start = prior ?? { startDay: archived.startDay, startAt: 0 };
+      const duration = daysBetween(start.startDay, end.startDay) + Number(end.startAt > 0);
+      const spent = sum(cycleRecords(state.records, start, end, today).filter(isExpense));
+      const originalCurrency = archived.currency ?? (end.previousId === 'legacy' ? state.budgetCurrency : null);
+      const total = convert(archived.amount, originalCurrency);
+      const remaining = total - spent;
+      const adjustments = state.budgetAdjustments.filter(item => (item.cycleId ?? 'legacy') === end.previousId);
+      return `<article class="cycle-history-entry">
+        <h3>${cycleBoundaryLabel(start)} – ${cycleBoundaryLabel(end)}</h3>
+        <p class="feature-note">${duration} ${duration === 1 ? 'calendar day' : 'calendar days'}</p>
+        <dl><div><dt>Budget</dt><dd>${amount(total, true)}</dd></div>
+          <div><dt>Spent</dt><dd>${amount(spent, true)}</dd></div>
+          <div><dt>${remaining < 0 ? 'Over budget' : 'Unused funds'}</dt><dd>${amount(Math.abs(remaining), true)}</dd></div></dl>
+        ${end.carry ? `<p class="feature-note">Carried forward ${amount(convert(end.carry, end.currency), true)}</p>` : ''}
+        ${budgetHistory(adjustments, new Set(archived.unapplied), new Set(archived.settledAdjustments))}
+      </article>`;
+    }).filter(Boolean).join('') || '<p class="empty-state">No previous cycles yet.</p>'}</div>` :
+      '<p class="empty-state">Previous budgets will appear here after you start a new cycle.</p>');
 }
 
 function renderBudget(animate = true) {
@@ -775,6 +855,7 @@ function renderBudget(animate = true) {
     view.innerHTML = `<div class="split budget-page">
       <section class="panel budget-panel budget-main"></section>
       <section class="panel categories-panel">${panelHeader('This month by category')}<div id="category-summary"></div></section>
+      <section class="panel budget-cycle-history"></section>
     </div>`;
   }
   const panel = $('.budget-main');
@@ -786,6 +867,8 @@ function renderBudget(animate = true) {
     if (animate && oldWidth && meter) animateMotion(meter, [{ width: oldWidth }, { width: meter.style.width }], 'slow');
   }
   money('remaining', remaining, { animate });
+  updateMarkup(view.querySelector('.budget-cycle-history'), budgetCycleHistory(today));
+  view.querySelector('.categories-panel h2').textContent = activeCycle() ? 'This cycle by category' : 'This month by category';
   renderCategorySummary(records, spent);
 }
 
@@ -951,11 +1034,9 @@ function saveExpense(event) {
 const budgetModes = { edit: 'Edit total', add: 'Add funds', deduct: 'Deduct funds' };
 let budgetEditSnapshot;
 
-function budgetHistory(unapplied) {
-  const history = state.budgetAdjustments;
+function budgetHistory(history, unapplied = new Set(), settled = new Set()) {
   if (!history.length) return '';
   const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' });
-  const settled = new Set(state.budgetSettledAdjustments);
   return `<details class="budget-adjustments"><summary>Adjustment history</summary>
     <ul>${[...history].reverse().map(item => {
       const action = item.cents > 0 ? 'Added funds' : 'Deducted funds';
@@ -973,30 +1054,33 @@ function openBudget() {
 }
 
 function renderBudgetEditor(mode) {
+  const cycle = activeCycle();
+  const budget = cycleBudgetState(state);
   const currency = budgetCurrency();
-  const { total, unapplied } = budgetTotal(state);
+  const { total, unapplied } = budgetTotal(budget);
   const editing = mode === 'edit';
   if (editing) budgetEditSnapshot = {
-    base: state.budget, settled: [...state.budgetSettledAdjustments].sort().join(','),
-    adjustmentIds: state.budgetAdjustments.map(item => item.id),
+    base: budget.budget, settled: [...budget.budgetSettledAdjustments].sort().join(','),
+    adjustmentIds: budget.budgetAdjustments.map(item => item.id),
   };
   const historyOpen = budgetDialog.querySelector('.budget-adjustments')?.open;
-  const title = total === null ? 'Set monthly budget' : 'Edit monthly budget';
+  const title = cycle ? 'Edit cycle budget' : total === null ? 'Set monthly budget' : 'Edit monthly budget';
   budgetDialog.innerHTML = `${modalHead('budget-title', title)}
     ${total === null ? '' : `<div class="budget-modes" role="group" aria-label="Budget action">
       ${Object.entries(budgetModes).map(([key, label]) => button(label, {
         action: 'budget-mode', attributes: `data-mode="${key}" aria-pressed="${mode === key}"`,
       })).join('')}
     </div>`}
-    <form id="budget-form" data-mode="${mode}" data-currency="${currency ?? ''}">
-      <label class="detail-field">${editing ? 'Monthly limit' : 'Amount'} (${currency ? escapeText(currencySymbol(currency)) : 'currency unverified'})
+    <form id="budget-form" data-mode="${mode}" data-currency="${currency ?? ''}" data-cycle="${cycle?.id ?? ''}">
+      <label class="detail-field">${editing ? cycle ? 'Cycle limit' : 'Monthly limit' : 'Amount'} (${currency ? escapeText(currencySymbol(currency)) : 'currency unverified'})
         <input id="budget-amount" type="text" inputmode="decimal" value="${editing && total !== null ? total / 100 : ''}" autocomplete="off" required autofocus>
       </label>
       ${!editing ? `<p class="feature-note">${currency ? 'Adjusts your monthly limit and remaining budget.' : 'Verify the original budget currency before adjusting funds.'}</p>` : ''}
       <p class="form-error" id="budget-error" role="alert"></p>
       ${button(editing ? 'Save budget' : mode === 'add' ? 'Add to budget' : 'Deduct from budget', { symbol: 'check', style: 'primary', type: 'submit', classes: 'save-button' })}
     </form>
-    ${budgetHistory(unapplied)}`;
+    <div class="budget-cycle-actions">${button('Start new budget cycle', { action: 'budget-cycle-open', symbol: 'plus' })}</div>
+    ${budgetHistory(budget.budgetAdjustments, unapplied, new Set(budget.budgetSettledAdjustments))}`;
   const details = budgetDialog.querySelector('.budget-adjustments');
   if (details && historyOpen) details.open = true;
 }
@@ -1017,7 +1101,7 @@ async function saveBudget(event) {
     input.focus();
   };
   if (!cents && !(mode === 'edit' && /^0{1,7}(?:\.0{0,2})?$/.test(entered))) {
-    return fail(mode === 'edit' ? 'Enter a valid monthly limit of zero or more.' : 'Enter a positive amount with up to two decimal places.');
+    return fail(mode === 'edit' ? 'Enter a valid budget limit of zero or more.' : 'Enter a positive amount with up to two decimal places.');
   }
   const submit = form.querySelector('[type="submit"]');
   if (!key || submit.disabled) return;
@@ -1025,23 +1109,29 @@ async function saveBudget(event) {
   const save = () => {
     if (activeKey !== key || !budgetDialog.open || !form.isConnected) return;
     state = readState(toDay(), key);
+    const cycle = activeCycle();
+    if ((cycle?.id ?? '') !== form.dataset.cycle) return fail('The active budget cycle changed. Reopen the editor.');
+    const budget = cycleBudgetState(state);
     if (currency !== budgetCurrency()) return fail('The budget currency changed. Close the editor and try again.');
     let change;
     if (mode === 'edit') {
-      if (snapshot.base !== state.budget || snapshot.settled !== [...state.budgetSettledAdjustments].sort().join(',')) {
+      if (snapshot.base !== budget.budget || snapshot.settled !== [...budget.budgetSettledAdjustments].sort().join(',')) {
         return fail('The total budget changed. Close the editor and try again.');
       }
-      change = { budget: cents, budgetCurrency: currency, sampleBudget: false,
-        budgetSettledAdjustments: [...new Set([...state.budgetSettledAdjustments, ...snapshot.adjustmentIds])] };
+      const settledAdjustments = [...new Set([...budget.budgetSettledAdjustments, ...snapshot.adjustmentIds])];
+      change = cycle
+        ? { budgetCycleLimits: { ...state.budgetCycleLimits, [cycle.id]: { amount: cents, currency, settledAdjustments } } }
+        : { budget: cents, budgetCurrency: currency, sampleBudget: false, budgetSettledAdjustments: settledAdjustments };
     } else {
-      const { total } = budgetTotal(state);
+      const { total } = budgetTotal(budget);
       if (total === null || !currency) return fail('Set a budget and verify its currency before adjusting funds.');
       if (mode === 'deduct' && cents > total) return fail('The deduction cannot exceed the total budget.');
       if (mode === 'add' && !Number.isSafeInteger(total + cents)) return fail('That total exceeds the supported budget limit.');
       const history = state.budgetAdjustments;
-      change = { budgetCurrency: currency, sampleBudget: false, budgetAdjustments: [...history, {
+      change = { ...(cycle ? {} : { budgetCurrency: currency, sampleBudget: false }), budgetAdjustments: [...history, {
         id: crypto.randomUUID(), currency, cents: mode === 'add' ? cents : -cents,
         createdAt: Math.max(Date.now(), (history.at(-1)?.createdAt ?? 0) + 1),
+        ...(cycle ? { cycleId: cycle.id } : {}),
       }] };
     }
     if (!commit(change)) return;
@@ -1057,6 +1147,152 @@ async function saveBudget(event) {
   } catch {
     if (form.isConnected && budgetDialog.open) fail('Could not save the budget. Try again.');
   } finally { submit.disabled = false; }
+}
+
+let cycleDraft;
+
+function renderCycleEditor() {
+  const today = toDay();
+  const cycle = activeCycle();
+  const currency = cycleDraft?.currency ?? displayCurrency();
+  const earliest = cycle?.startDay ?? (state.budget !== null && !state.sampleBudget ? today.slice(0, 7) + '-01' : state.trackingStart);
+  budgetDialog.innerHTML = `${modalHead('budget-title', 'Start new budget cycle')}
+    <form id="budget-cycle-form" data-previous="${cycle?.id ?? 'legacy'}" data-currency="${currency}">
+      <label class="detail-field">New budget (${escapeText(currencySymbol(currency))})
+        <input name="amount" type="text" inputmode="decimal" value="${cycleDraft ? cycleDraft.amount / 100 : ''}" required autofocus>
+      </label>
+      <label class="detail-field">Start date
+        <input name="start" type="date" min="${earliest}" max="${today}" value="${cycleDraft?.startDay ?? today}" required>
+      </label>
+      <p class="feature-note">A cycle starting today begins when you confirm it.</p>
+      <label class="check-field"><input name="carry" type="checkbox" ${cycleDraft?.carryFunds ? 'checked' : ''}
+        ${!cycle && (state.budget === null || state.sampleBudget) ? 'disabled' : ''}> Carry forward unused funds</label>
+      <p class="form-error" role="alert"></p>
+      ${button('Continue', { type: 'submit', style: 'primary' })}
+      ${button('Back to budget', { action: 'budget-cycle-back', style: 'quiet' })}
+    </form>`;
+  enter($('#budget-cycle-form'), 'fast');
+  $('#budget-cycle-form input').focus();
+}
+
+function prepareCycle(draft, today, now) {
+  const current = activeCycle();
+  const previousId = current?.id ?? 'legacy';
+  if (draft.previousId !== previousId) throw new Error('The active cycle changed. Reopen the budget editor.');
+  const budget = cycleBudgetState(state);
+  const { total: limit, unapplied } = budgetTotal(budget);
+  const total = budget.sampleBudget ? null : limit;
+  const start = current ?? { startDay: total !== null ? today.slice(0, 7) + '-01' : state.trackingStart, startAt: 0 };
+  const boundary = { startDay: draft.startDay, startAt: draft.startDay === today ? now : 0 };
+  const order = compareCycleStarts(boundary, start);
+  if (!isDay(draft.startDay) || draft.startDay > today || order < 0 || (current && order === 0)) {
+    throw new Error('Choose a start date within the current budget period and no later than today.');
+  }
+  const previousBudget = total !== null && order > 0 ? {
+    startDay: start.startDay, amount: total, currency: budget.budgetCurrency,
+    unapplied: [...unapplied].sort(), settledAdjustments: [...budget.budgetSettledAdjustments].sort(),
+  } : null;
+  const previousRecords = draft.carryFunds && previousBudget ? cycleRecords(state.records, start, boundary, today).filter(isExpense) : [];
+  const carry = draft.carryFunds && previousBudget
+    ? carryForward(total, sum(previousRecords, previousBudget.currency), previousBudget.currency, draft.currency) : 0;
+  if (carry === null) throw new Error('Verify the previous budget and expense currencies before carrying funds forward.');
+  if (!Number.isSafeInteger(draft.amount + carry)) throw new Error('That amount exceeds the supported budget limit.');
+  return { id: draft.id, previousId, ...boundary, amount: draft.amount, currency: draft.currency, carry, previousBudget };
+}
+
+function previewCycle(event) {
+  event.preventDefault();
+  const form = event.target;
+  const fields = new FormData(form);
+  const raw = String(fields.get('amount') ?? '').trim();
+  const entered = raw.startsWith('.') ? '0' + raw : raw;
+  const amount = parseAmount(entered);
+  if (!amount && !/^0{1,7}(?:\.0{0,2})?$/.test(entered)) {
+    form.querySelector('.form-error').textContent = 'Enter a budget of zero or more with up to two decimal places.';
+    return;
+  }
+  cycleDraft = {
+    id: crypto.randomUUID(), previousId: form.dataset.previous, currency: form.dataset.currency,
+    amount, startDay: String(fields.get('start')), carryFunds: fields.has('carry'),
+  };
+  try {
+    const cycle = prepareCycle(cycleDraft, toDay(), Date.now());
+    cycleDraft.preview = cycle;
+    renderCycleConfirmation(cycle);
+  } catch (error) {
+    form.querySelector('.form-error').textContent = error.message;
+  }
+}
+
+function renderCycleConfirmation(cycle, changed = false) {
+  const formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency: cycle.currency, minimumFractionDigits: 2 });
+  budgetDialog.innerHTML = `${modalHead('budget-title', 'Confirm new budget cycle')}
+    <form id="budget-cycle-confirm">
+      <p>${cycle.previousBudget ? 'This archives the previous budget.' : 'This starts a new budget.'}
+        Your transactions stay in your history.</p>
+      <dl class="cycle-confirm-values">
+        <div><dt>Start date</dt><dd>${dayLabel(cycle.startDay)}${cycle.startAt ? ' · At confirmation' : ''}</dd></div>
+        <div><dt>New budget</dt><dd>${formatter.format(cycle.amount / 100)}</dd></div>
+        <div><dt>Carried forward</dt><dd>${formatter.format(cycle.carry / 100)}</dd></div>
+      </dl>
+      <p class="form-error" role="alert">${changed ? 'The previous budget changed during sync. Review the amounts and confirm again.' : ''}</p>
+      ${button('Start cycle', { type: 'submit', style: 'primary' })}
+      ${button('Back', { action: 'budget-cycle-edit', style: 'quiet' })}
+    </form>`;
+  enter($('#budget-cycle-confirm'), 'fast');
+  $('#budget-cycle-confirm [type="submit"]').focus();
+}
+
+async function saveCycle(event) {
+  event.preventDefault();
+  const key = activeKey;
+  const form = event.target;
+  const submit = form.querySelector('[type="submit"]');
+  const draft = cycleDraft;
+  if (!key || !draft?.preview || submit.disabled) return;
+  submit.disabled = true;
+  const fail = text => { if (form.isConnected) form.querySelector('.form-error').textContent = text; };
+  const save = async () => {
+    if (cloud && !(await cloud.sync())) return fail('Connect and sync OUTFLOW before starting a budget cycle.');
+    if (activeKey !== key || !form.isConnected) return;
+    state = readState(toDay(), key);
+    let cycle;
+    try {
+      cycle = prepareCycle(draft, toDay(), Date.now());
+    } catch (error) {
+      return fail(error.message);
+    }
+    if (cycle.carry !== draft.preview.carry || JSON.stringify(cycle.previousBudget) !== JSON.stringify(draft.preview.previousBudget)) {
+      draft.preview = cycle;
+      return renderCycleConfirmation(cycle, true);
+    }
+    if (cloud) await cloud.startBudgetCycle(cycle);
+    if (activeKey !== key) return;
+    state = readState(toDay(), key);
+    const cycles = state.budgetCycles.some(item => item.id === cycle.id) ? state.budgetCycles : [...state.budgetCycles, cycle];
+    if (!commit({ budgetCycles: cycles, totalDays: 'cycle', days: 'cycle' })) {
+      if (cloud) void cloud.sync();
+      return;
+    }
+    audio('save');
+    if (form.isConnected) budgetDialog.close();
+    refreshPage();
+    $('[data-action="budget-edit"]')?.focus({ preventScroll: true });
+    notify('New budget cycle started');
+  };
+  try {
+    if (navigator.locks) await navigator.locks.request('outflow-records:' + key, save);
+    else await save();
+  } catch (error) {
+    if (error.code === '23505') {
+      fail('This budget already has a new cycle. Close the editor to see it.');
+      void cloud?.sync();
+    } else if (error.code === 'PGRST202' || error.code === '42883') {
+      fail('Budget cycles need the latest Supabase migration.');
+    } else fail('Could not start the budget cycle. Sync and try again.');
+  } finally {
+    submit.disabled = false;
+  }
 }
 
 function renderSettings() {
@@ -1179,14 +1415,18 @@ const actions = {
     $('#expense-error').textContent = '';
   },
   range: control => {
-    const days = Number(control.dataset.days);
+    const days = control.dataset.days === 'cycle' ? 'cycle' : Number(control.dataset.days);
     const key = control.dataset.kind;
+    if (days === 'cycle' && !activeCycle()) return;
     if (days !== state[key] && commit({ [key]: days })) updateOverview(true, key);
   },
   'show-category': control => showTransactions(control.dataset.category),
   'show-all-categories': () => showTransactions(),
   'clear-period': () => { activity.period = ''; renderTransactions(); $('#transaction-search').focus(); },
   'budget-edit': () => openBudget(),
+  'budget-cycle-open': () => { cycleDraft = null; renderCycleEditor(); },
+  'budget-cycle-edit': () => renderCycleEditor(),
+  'budget-cycle-back': () => renderBudgetEditor('edit'),
   'budget-mode': control => {
     renderBudgetEditor(control.dataset.mode);
     enter($('#budget-form'), 'fast');
@@ -1266,6 +1506,8 @@ document.addEventListener('click', event => {
 document.addEventListener('submit', event => {
   if (event.target.id === 'expense-form') saveExpense(event);
   if (event.target.id === 'budget-form') void saveBudget(event);
+  if (event.target.id === 'budget-cycle-form') previewCycle(event);
+  if (event.target.id === 'budget-cycle-confirm') void saveCycle(event);
 });
 
 document.addEventListener('input', event => {
@@ -1316,7 +1558,7 @@ const commandPalette = createCommandPalette({
       label: page.nav, icon: page.icon, keywords: page.title, detail: 'Go to page',
       run: () => { location.hash = id; },
     })),
-    { label: 'Edit monthly budget', icon: 'edit', keywords: 'add deduct funds', run: () => actions['budget-edit']() },
+    { label: 'Edit budget', icon: 'edit', keywords: 'add deduct funds cycle', run: () => actions['budget-edit']() },
     { label: 'Upload bank statement', icon: 'upload', keywords: 'import PDF', run: () => actions['statement-open']() },
     { label: 'Display currency', icon: 'repeat', keywords: 'exchange rates', run: () => {
       [...document.querySelectorAll('[data-action="currency-open"]')].find(item => item.getClientRects().length)?.click();
